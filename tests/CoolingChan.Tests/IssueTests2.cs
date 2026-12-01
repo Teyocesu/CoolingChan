@@ -266,6 +266,9 @@ internal sealed class ScriptedHardware : IFanHardware
     public (int Cpu, int Gpu) Next { get; set; } = (55, 50);
     public bool FailReads { get; set; }
     public bool FailSetSpeed { get; set; }
+    public bool FailSetMode { get; set; }
+    /// <summary>Simulates another tool (NitroSense) changing the mode behind our back.</summary>
+    public void ExternalSetMode(FanMode mode) => Mode = mode;
     public FanMode Mode { get; private set; } = FanMode.Auto;
     public int ModeWrites { get; private set; }
     public List<string> Calls { get; } = new();
@@ -288,6 +291,7 @@ internal sealed class ScriptedHardware : IFanHardware
     public void SetMode(FanMode mode)
     {
         lock (Calls) Calls.Add($"SetMode({mode})");
+        if (FailSetMode) throw new IOException("mode refused");
         Mode = mode;
         ModeWrites++;
     }

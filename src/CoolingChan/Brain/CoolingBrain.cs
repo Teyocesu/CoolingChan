@@ -57,6 +57,8 @@ public sealed class CoolingBrain
     /// <summary>Only learn while she actually drives the fans; otherwise lessons would be bogus.</summary>
     public bool Learning { get; set; } = true;
     public bool InEmergency => _emergency;
+    /// <summary>Normal time between samples; gaps much longer than this count as a pause.</summary>
+    public TimeSpan ExpectedInterval { get; set; } = TimeSpan.FromSeconds(2);
     public Profile Profile => Profile.For(Personality);
     public Mood Mood { get; private set; } = Mood.Happy;
     public double CpuSlope { get; private set; }
@@ -153,7 +155,10 @@ public sealed class CoolingBrain
     private void Observe(SensorSample s)
     {
         // after sleep/hibernate the old samples say nothing about the current trend
-        if (_lastTick != DateTime.MinValue && s.Time - _lastTick > TimeSpan.FromSeconds(30))
+        // a pause (sleep, hung sensors) is a gap well beyond the normal cadence; with slow polling
+        // (up to 60 s) every normal sample must not look like one (#19)
+        var pause = TimeSpan.FromTicks(Math.Max(TimeSpan.FromSeconds(30).Ticks, ExpectedInterval.Ticks * 3));
+        if (_lastTick != DateTime.MinValue && s.Time - _lastTick > pause)
         {
             _window.Clear();
             _gpuWindow.Clear();

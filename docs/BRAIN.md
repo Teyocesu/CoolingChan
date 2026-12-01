@@ -98,7 +98,9 @@ While the discrete GPU is powered down its temperature sensor reads nothing (0),
 ## Safety rules
 
 - Fans return to firmware **Auto** on exit, crash, Windows shutdown, or three failed sensor reads in a row. If the firmware refuses that switch, she keeps retrying on every failed read and reports Auto only once it is accepted. A sensor read still in flight during shutdown can no longer send fan commands afterwards.
-- While sensors are failing, the dashboard, mini bar and tray show "no data" instead of the last reading.
+- While sensors are failing, or a sensor read hangs for longer than three poll intervals (at least 6 s), the dashboard, mini bar and tray show "no data" instead of the last reading. A hung read also triggers a single background attempt to hand the fans to the firmware; attempts never pile up.
+- If the fan state can't be confirmed (refused or half-applied writes), the UI shows it as unconfirmed rather than Auto, and learning pauses until writes are accepted again and a full window has passed.
+- A gap counts as a pause (sleep) only when it is longer than 30 s or three poll intervals, whichever is larger, so slow polling (up to 60 s) still recovers from MAX.
 - If a fan command is only half applied (mode accepted, speed refused), the state is treated as unknown and fully re-applied on the next tick.
 - Implausible readings (≤ 0 or > 115 °C) are dropped.
 - Speeds never go below the personality's floor.

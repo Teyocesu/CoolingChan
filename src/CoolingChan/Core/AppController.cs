@@ -48,7 +48,18 @@ public sealed class AppController : IDisposable
     internal Func<DateTime> Now { get; set; } = () => DateTime.Now;
 
     /// <summary>True while sensor reads are failing: the shown sample is old (#15).</summary>
-    public bool TelemetryStale => Volatile.Read(ref _errors) >= 2;
+    /// <summary>False while the physical fan state could not be confirmed (half-applied or
+    /// refused writes, or before the first write): the UI must not show it as Auto (#20).</summary>
+    public bool FanStateKnown { get { lock (_applyLock) return _applied != null; } }
+    public bool TelemetryStale =>
+        Volatile.Read(ref _errors) >= 2
+        || (_lastGoodAt != DateTime.MinValue && Now() - _lastGoodAt > StaleAfter); // hung read (#21)
+
+    private TimeSpan StaleAfter => TimeSpan.FromSeconds(Math.Max(6, Settings.PollSeconds * 3));
+    private DateTime _lastGoodAt = DateTime.MinValue;
+    private bool _lastApplyOk;      // the last fan write was accepted (#22)
+    private bool _hungReported;
+    private int _autoAttempt;       // at most one background Auto attempt in flight (#21)
 
     public event Action<SensorSample>? Updated;
     public event Action<Decision>? Decided;
@@ -63,7 +74,11 @@ public sealed class AppController : IDisposable
               ?? throw new InvalidOperationException("AppController must be created on the UI thread.");
         Settings = settings;
         Settings.Normalize();
-        Brain = new CoolingBrain(Settings.Load<BrainMemory>("brain.json")) { Personality = settings.Personality };
+        Brain = new CoolingBrain(Settings.Load<BrainMemory>("brain.json"))
+        {
+            Personality = settings.Personality,
+            ExpectedInterval = TimeSpan.FromSeconds(Settings.PollSeconds),
+        };
         NitroSenseRunning = IsNitroSenseRunning();
         // restore the user's laptop profile so NitroSense isn't needed after boot
         try
@@ -89,7 +104,11 @@ public sealed class AppController : IDisposable
 
     public void SetControl(ControlMode mode)
     {
-        if (mode == Settings.Control) return;
+        if (mode == Settings.Control)
+        {
+            _forceApply = true;
+            return;
+        }
         Settings.Control = mode;
         lock (_brainLock) Brain.Reset();
         _forceApply = true;
@@ -165,7 +184,12 @@ public sealed class AppController : IDisposable
 
     private void Tick()
     {
-        if (_stopping || Interlocked.Exchange(ref _busy, 1) == 1) return;
+        if (_stopping) return;
+        if (Interlocked.Exchange(ref _busy, 1) == 1)
+        {
+            OnTickBlocked();
+            return;
+        }
         try
         {
             SensorSample s;
@@ -178,9 +202,11 @@ public sealed class AppController : IDisposable
                 if (s.CpuTemp <= 0 || s.CpuTemp > 115) throw new IOException("implausible CPU reading");
                 if (s.GpuTemp < 0 || s.GpuTemp > 115) s = s with { GpuTemp = 0 };
                 if (s.SysTemp < 0 || s.SysTemp > 115) s = s with { SysTemp = 0 };
-                bool wasLost = _errors >= 3;
+                bool wasLost = _errors >= 3 || _hungReported;
                 _errors = 0;
                 _releasedToAuto = false;
+                _hungReported = false;
+                _lastGoodAt = Now();
                 if (wasLost) Publish(new Decision(DateTime.Now, Mood.Happy, "d.sensorsBack", Array.Empty<object>(), Current, true));
             }
             catch
@@ -208,7 +234,7 @@ public sealed class AppController : IDisposable
             bool emergency;
             lock (_brainLock)
             {
-                Brain.Learning = Settings.Control == ControlMode.CoolingChan;
+                Brain.Learning = Settings.Control == ControlMode.CoolingChan && _lastApplyOk;
                 (cmd, decision) = Brain.Tick(s);
                 emergency = Brain.InEmergency;
             }
@@ -286,6 +312,7 @@ public sealed class AppController : IDisposable
                 lock (_applyLock) _applied = cmd;
                 _forceApply = false;
                 _lastApply = now;
+                _lastApplyOk = true;
             }
             catch
             {
@@ -293,7 +320,34 @@ public sealed class AppController : IDisposable
                 // so forget the cache and re-assert everything next tick (#13)
                 lock (_applyLock) _applied = null;
                 _forceApply = true;
+                _lastApplyOk = false;
             }
+        }
+    }
+
+    /// <summary>
+    /// The previous tick is still inside a sensor read (stuck WMI call). Once the data is older
+    /// than StaleAfter: refresh the UI as "no data", say so once, and make a single background
+    /// attempt to hand the fans to the firmware. The attempt may wait behind the stuck call;
+    /// it is never repeated while one is in flight, so calls can't pile up (#21).
+    /// </summary>
+    private void OnTickBlocked()
+    {
+        if (!TelemetryStale) return;
+        var last = Latest;
+        _ui.Post(_ => Updated?.Invoke(last), null);
+        if (!_hungReported)
+        {
+            _hungReported = true;
+            Publish(new Decision(DateTime.Now, Mood.Worried, "d.sensorsHung", Array.Empty<object>(), Current, true));
+        }
+        if (!_releasedToAuto && Interlocked.CompareExchange(ref _autoAttempt, 1, 0) == 0)
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { Fallback(); }
+                finally { Volatile.Write(ref _autoAttempt, 0); }
+            });
         }
     }
 

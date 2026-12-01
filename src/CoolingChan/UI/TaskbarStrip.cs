@@ -219,7 +219,7 @@ public sealed class TaskbarStrip : Form
         x = Reading(g, x, bar.Y, "GPU", gpuT == 0 ? "--" : $"{gpuT}°", gpuT == 0 ? Theme.Muted : Theme.TempColor(gpuT));
 
         var cmd = _app.Current;
-        string fan = cmd.Mode switch
+        string fan = !_app.FanStateKnown ? "?" : cmd.Mode switch // (#20)
         {
             FanMode.Max => "MAX",
             FanMode.Custom => $"{Math.Max(cmd.CpuPercent, cmd.GpuPercent)}%",

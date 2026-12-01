@@ -328,8 +328,10 @@ public sealed class MainForm : Form
         GaugeCard(g, new RectangleF(x + (w + gap), 64, w, 116), Strings.T("ui.gpu"), stale ? 0 : s.GpuTemp, stale ? noData : $"{s.GpuFanRpm} RPM", Theme.Gpu);
 
         var cmd = _app.Current;
-        string fan = cmd.Mode switch { FanMode.Max => "MAX", FanMode.Custom => $"{Math.Max(cmd.CpuPercent, cmd.GpuPercent)}%", _ => "AUTO" };
-        string fanFoot = cmd.Mode == FanMode.Custom ? $"CPU {cmd.CpuPercent}% · GPU {cmd.GpuPercent}%" : $"{Strings.T("ui.system")} {s.SysTemp}°";
+        bool known = _app.FanStateKnown; // (#20)
+        string fan = !known ? "?" : cmd.Mode switch { FanMode.Max => "MAX", FanMode.Custom => $"{Math.Max(cmd.CpuPercent, cmd.GpuPercent)}%", _ => "AUTO" };
+        string fanFoot = !known ? Strings.T("ui.unconfirmed").ToUpperInvariant()
+            : cmd.Mode == FanMode.Custom ? $"CPU {cmd.CpuPercent}% · GPU {cmd.GpuPercent}%" : $"{Strings.T("ui.system")} {s.SysTemp}°";
         ValueCard(g, new RectangleF(x + 2 * (w + gap), 64, w, 116), Strings.T("ui.fans"), fan,
             cmd.Mode == FanMode.Max ? Theme.Hot : Theme.Ice, fanFoot,
             cmd.Mode == FanMode.Max ? 1f : cmd.Mode == FanMode.Custom ? Math.Max(cmd.CpuPercent, cmd.GpuPercent) / 100f : -1);

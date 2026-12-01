@@ -100,5 +100,7 @@ public static class Strings
         ["d.sensorsBack"] = ("Sensors are back! Taking over again.", "¡Volvieron los sensores! Retomo el control."),
         ["d.startupPartial"] = ("Windows startup only changed partly. Try the switch again.", "El inicio con Windows cambió solo en parte. Prueba el interruptor otra vez."),
         ["ui.noData"] = ("no data", "sin datos"),
+        ["ui.unconfirmed"] = ("unconfirmed", "sin confirmar"),
+        ["d.sensorsHung"] = ("The sensors stopped answering… I can't confirm the fans right now.", "Los sensores no responden… ahora no puedo confirmar los ventiladores."),
     };
 }

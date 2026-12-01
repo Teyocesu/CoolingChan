@@ -69,7 +69,10 @@ internal static class Program
                 // From here this process is a demo: give the real controller's slot back so a
                 // normal launch can still start it once WMI works (#12), and take the demo's
                 // mutex, events, data files (#4) and language instead.
+                // releasing ownership is not enough: while a handle stays open the name exists and
+                // a new launch sees createdNew == false (#12)
                 mutex.ReleaseMutex();
+                mutex.Dispose();
                 demoMutex = new Mutex(true, "CoolingChan.Demo", out bool demoFirst);
                 Signals.Suffix = ".Demo";
                 if (!demoFirst)
