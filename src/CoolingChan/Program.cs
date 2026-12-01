@@ -18,8 +18,26 @@ internal static class Program
         bool demo = args.Contains("--demo");
         bool tray = args.Contains("--tray");
 
+        // one-shot: register "Start with Windows" + the no-UAC open task, then exit
+        if (args.Contains("--register-startup"))
+        {
+            if (!IsAdmin()) return Relaunch(args) ? 0 : 1;
+            return StartupTask.Set(true) ? 0 : 2;
+        }
+
+        // a normal (non-elevated) launch, e.g. the desktop shortcut: go through the elevated
+        // on-demand task so there is no UAC prompt; fall back to UAC if it isn't registered
+        if (!demo && !IsAdmin())
+            return (!tray && StartupTask.RunOpenTask()) || Relaunch(args) ? 0 : 1;
+
         using var mutex = new Mutex(true, demo ? "CoolingChan.Demo" : "CoolingChan.Single", out bool first);
-        if (!first) return 0;
+        if (!first)
+        {
+            // already running: bring its window up instead of starting a second copy
+            if (!tray && EventWaitHandle.TryOpenExisting(CoolingChanContext.ShowEventName, out var show))
+                using (show) show.Set();
+            return 0;
+        }
 
         ApplicationConfiguration.Initialize();
         if (demo) Settings.FilePrefix = "demo-";
@@ -32,12 +50,6 @@ internal static class Program
         IFanHardware? hw = null;
         if (!demo)
         {
-            if (!IsAdmin())
-            {
-                // the Acer WMI interface only answers elevated processes
-                mutex.ReleaseMutex();
-                return Relaunch(args) ? 0 : 1;
-            }
             hw = AcerWmi.TryOpen(out var error);
             if (hw == null)
             {
@@ -79,6 +91,10 @@ internal static class Program
 /// <summary>Wires the controller, tray icons, mini bar and dashboard together.</summary>
 internal sealed class CoolingChanContext : ApplicationContext
 {
+    public const string ShowEventName = @"Local\CoolingChan.Show";
+
+    private readonly EventWaitHandle _showEvent = new(false, EventResetMode.AutoReset, ShowEventName);
+    private readonly RegisteredWaitHandle _showWait;
     private readonly AppController _app;
     private readonly TrayIcons _tray;
     private readonly TaskbarStrip _strip;
@@ -108,6 +124,11 @@ internal sealed class CoolingChanContext : ApplicationContext
         Application.ThreadException += (_, e) => { _app.EmergencyRelease(); MessageBox.Show(e.Exception.Message, "Cooling-chan"); };
         Microsoft.Win32.SystemEvents.SessionEnding += (_, _) => { _app.EmergencyRelease(); _app.SaveAll(); };
         if (snapDir != null) ScheduleSnapshot(snapDir);
+
+        // a second launch (shortcut, tray-less start) signals this event to show the window
+        var ui = SynchronizationContext.Current!;
+        _showWait = ThreadPool.RegisterWaitForSingleObject(_showEvent,
+            (_, _) => ui.Post(_ => ShowMain(), null), null, Timeout.Infinite, executeOnlyOnce: false);
     }
 
     private void ScheduleSnapshot(string dir)
@@ -157,6 +178,8 @@ internal sealed class CoolingChanContext : ApplicationContext
     {
         if (_down) return;
         _down = true;
+        _showWait.Unregister(null);
+        _showEvent.Dispose();
         _topmost.Dispose();
         _tray.Dispose();
         _app.Dispose(); // fans back to Auto

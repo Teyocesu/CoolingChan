@@ -4,41 +4,63 @@ using System.Security;
 namespace CoolingChan.Core;
 
 /// <summary>
-/// "Start with Windows" through a scheduled task with highest privileges, so the app
-/// starts elevated at logon without a UAC prompt every time. Created from XML because
-/// plain schtasks flags would only start it while on AC power.
+/// Two scheduled tasks with highest privileges, so Cooling-chan runs elevated without a
+/// UAC prompt every time:
+///  - "CoolingChan": starts it hidden in the tray at logon ("Start with Windows").
+///  - "CoolingChan Open": on demand only; a normal (non-elevated) launch such as the desktop
+///    shortcut runs this task instead of asking for UAC.
+/// Created from XML because plain schtasks flags would only start them while on AC power.
 /// </summary>
 public static class StartupTask
 {
-    private const string TaskName = "CoolingChan";
+    private const string LogonTask = "CoolingChan";
+    private const string OpenTask = "CoolingChan Open";
 
-    public static bool IsEnabled() => Run($"/Query /TN \"{TaskName}\"") == 0;
+    public static bool IsEnabled() => Run($"/Query /TN \"{LogonTask}\"") == 0;
 
+    /// <summary>Starts the elevated on-demand task; false when it is not registered.</summary>
+    public static bool RunOpenTask() => Run($"/Run /TN \"{OpenTask}\"") == 0;
+
+    /// <summary>Requires administrator rights.</summary>
     public static bool Set(bool enabled)
     {
-        if (!enabled) return Run($"/Delete /TN \"{TaskName}\" /F") == 0;
+        if (!enabled)
+        {
+            Run($"/Delete /TN \"{OpenTask}\" /F");
+            return Run($"/Delete /TN \"{LogonTask}\" /F") == 0;
+        }
+        return Create(LogonTask, atLogon: true, args: "--tray", policy: "IgnoreNew")
+            && Create(OpenTask, atLogon: false, args: "", policy: "Parallel");
+    }
 
+    private static bool Create(string name, bool atLogon, string args, string policy)
+    {
         string exe = SecurityElement.Escape(Environment.ProcessPath ?? Application.ExecutablePath);
         string user = SecurityElement.Escape($"{Environment.UserDomainName}\\{Environment.UserName}");
+        string triggers = atLogon
+            ? $"<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId><Delay>PT10S</Delay></LogonTrigger></Triggers>"
+            : "<Triggers />";
+        string arguments = args.Length > 0 ? $"<Arguments>{args}</Arguments>" : "";
         string xml = $"""
             <?xml version="1.0" encoding="UTF-16"?>
             <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-              <RegistrationInfo><Description>Starts Cooling-chan at logon.</Description></RegistrationInfo>
-              <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId><Delay>PT10S</Delay></LogonTrigger></Triggers>
+              <RegistrationInfo><Description>Cooling-chan fan controller.</Description></RegistrationInfo>
+              {triggers}
               <Principals><Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
               <Settings>
-                <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+                <MultipleInstancesPolicy>{policy}</MultipleInstancesPolicy>
                 <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
                 <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                <AllowStartOnDemand>true</AllowStartOnDemand>
                 <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
                 <Priority>7</Priority>
               </Settings>
-              <Actions Context="Author"><Exec><Command>{exe}</Command><Arguments>--tray</Arguments></Exec></Actions>
+              <Actions Context="Author"><Exec><Command>{exe}</Command>{arguments}</Exec></Actions>
             </Task>
             """;
-        string tmp = Path.Combine(Path.GetTempPath(), "coolingchan-task.xml");
+        string tmp = Path.Combine(Path.GetTempPath(), $"coolingchan-task-{Guid.NewGuid():N}.xml");
         File.WriteAllText(tmp, xml, System.Text.Encoding.Unicode);
-        try { return Run($"/Create /TN \"{TaskName}\" /XML \"{tmp}\" /F") == 0; }
+        try { return Run($"/Create /TN \"{name}\" /XML \"{tmp}\" /F") == 0; }
         finally { try { File.Delete(tmp); } catch { } }
     }
 

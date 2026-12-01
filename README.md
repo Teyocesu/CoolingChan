@@ -78,8 +78,9 @@ cd CoolingChan
 dotnet run -c Release --project src/CoolingChan
 ```
 
-- The app asks for administrator rights (UAC), because the Acer WMI interface only answers elevated processes.
-- **Start with Windows** (in the settings) registers a scheduled task with highest privileges, so it starts at logon without a UAC prompt, on battery too.
+- The app needs administrator rights, because the Acer WMI interface only answers elevated processes.
+- **Start with Windows** (in the settings, or `CoolingChan.exe --register-startup`) registers two scheduled tasks with highest privileges. One starts Cooling-chan hidden in the tray at logon (on battery too). The other is an on-demand task, so a normal launch, like a desktop shortcut, opens her **without a UAC prompt**.
+- Launching her again while she is running just brings up the dashboard.
 - `--demo` runs with simulated sensors. It needs no admin rights or Acer hardware and keeps its data separate.
 - `--tray` starts hidden in the tray.
 
