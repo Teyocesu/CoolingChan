@@ -95,6 +95,10 @@ public static class Strings
         ["d.ctlMax"] = ("Full power, as you wish!", "¡A toda potencia, como quieras!"),
         ["d.ctlManual"] = ("Manual mode. I'll just watch.", "Modo manual. Yo solo miro."),
         ["d.ctlChan"] = ("Leave it to me!", "¡Déjamelo a mí!"),
-        ["d.error"] = ("I lost the sensors… fans back to Auto to be safe.", "Perdí los sensores… pongo Auto por seguridad."),
+        ["d.sensorsLost"] = ("I lost the sensors… trying to hand the fans to the laptop.", "Perdí los sensores… intento devolver los ventiladores al portátil."),
+        ["d.autoSafe"] = ("Fans on Auto (firmware) until the sensors are back.", "Ventiladores en Auto (firmware) hasta que vuelvan los sensores."),
+        ["d.sensorsBack"] = ("Sensors are back! Taking over again.", "¡Volvieron los sensores! Retomo el control."),
+        ["d.startupPartial"] = ("Windows startup only changed partly. Try the switch again.", "El inicio con Windows cambió solo en parte. Prueba el interruptor otra vez."),
+        ["ui.noData"] = ("no data", "sin datos"),
     };
 }

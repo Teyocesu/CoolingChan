@@ -76,7 +76,7 @@ public sealed class AcerWmi : IFanHardware
     private int ReadOptional(int sensor)
     {
         try { return ReadSensor(sensor); }
-        catch (IOException) { return 0; }
+        catch { return 0; } // any failure of an optional channel (WMI errors included) (#7)
     }
 
     public void SetMode(FanMode mode)

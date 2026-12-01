@@ -53,7 +53,7 @@ She switches to firmware **MAX** when any of these holds:
 - the smoothed temperature reaches the limit, or
 - the prediction overshoots the limit by 2 °C while climbing faster than 10 °C/min.
 
-She leaves MAX only after both components have stayed 6 °C under their limits, with no rising trend, for 12 seconds, and then steps down to 90 %, not straight to the curve. In **Manual** mode the same emergency still overrides your sliders.
+She leaves MAX only after both components have stayed 6 °C under their limits, with no rising trend, for 12 seconds of fresh observations, and then steps down to 90 %, not straight to the curve. Time spent asleep (a gap in the readings) does not count as calm, and switching mode or personality does not end an emergency early. In **Manual** mode the same emergency still overrides your sliders.
 
 ### 6. Learn (every 30 seconds)
 
@@ -64,7 +64,7 @@ She grades the last half-minute for each fan at the current temperature bucket:
 | More than 2 °C over target and still not cooling | **+3 %** in that bucket (+1.5 % in its neighbours) |
 | More than 8 °C under target, cooling or stable, and fans above the floor + 5 % | **−2 %** in that bucket (−1 % in its neighbours) |
 
-After each lesson the curve is clamped to [floor, 100] and forced to be **monotonic**, so a higher temperature never gets a slower fan. She learns more air faster (+3) than she learns quiet (−2), which keeps her biased toward safety. Learning happens **only while she is in control**. In Auto, Max or Manual the temperatures do not reflect her decisions, so those lessons would be wrong.
+After each lesson the curve is clamped to [floor, 100] and forced to be **monotonic**, so a higher temperature never gets a slower fan. She learns more air faster (+3) than she learns quiet (−2), which keeps her biased toward safety. Learning happens **only while she is in control**, and only after a full window (~30 s) of samples taken under her control. In Auto, Max or Manual the temperatures do not reflect her decisions, so those lessons would be wrong, and the window restarts whenever she takes over again.
 
 Curves are stored per personality in `%AppData%\CoolingChan\brain.json`, together with the hours observed, the number of lessons and the hottest temperatures seen.
 
@@ -93,14 +93,16 @@ The chosen design takes the robust pieces of each approach: prediction from MPC,
 
 ## Missing GPU sensor
 
-While the discrete GPU is powered down its temperature sensor reads nothing (0). Those samples are left out of the GPU trend: the GPU fan sits at the floor, GPU learning pauses and the CPU keeps being watched. When the sensor comes back, the GPU trend restarts from the first valid reading, so a GPU waking up at 50 °C is not mistaken for a jump from 0 °C.
+While the discrete GPU is powered down its temperature sensor reads nothing (0), and out-of-range or failed GPU readings are treated the same way. Those samples are left out of the GPU trend: GPU learning pauses and the CPU keeps being watched. The GPU fan sits at the floor, plus half of the CPU load kick (at most +7.5 %): on this laptop CPU and GPU share heat pipes, so the GPU fan also helps carry CPU heat when a load spike starts. When the sensor comes back, the GPU trend restarts from the first valid reading, so a GPU waking up at 50 °C is not mistaken for a jump from 0 °C.
 
 ## Safety rules
 
-- Fans return to firmware **Auto** on exit, crash, Windows shutdown, or three failed sensor reads in a row. If the firmware refuses that switch, she keeps retrying on every failed read and reports Auto only once it is accepted.
+- Fans return to firmware **Auto** on exit, crash, Windows shutdown, or three failed sensor reads in a row. If the firmware refuses that switch, she keeps retrying on every failed read and reports Auto only once it is accepted. A sensor read still in flight during shutdown can no longer send fan commands afterwards.
+- While sensors are failing, the dashboard, mini bar and tray show "no data" instead of the last reading.
+- If a fan command is only half applied (mode accepted, speed refused), the state is treated as unknown and fully re-applied on the next tick.
 - Implausible readings (≤ 0 or > 115 °C) are dropped.
 - Speeds never go below the personality's floor.
-- The fan command is re-applied every 30 s in case another tool overwrote it.
+- The firmware fan mode is re-asserted every 30 s from its last write, even while the percentages keep changing, in case another tool overwrote it.
 
 ## Tests
 

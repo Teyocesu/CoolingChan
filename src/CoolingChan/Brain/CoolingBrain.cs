@@ -50,6 +50,7 @@ public sealed class CoolingBrain
     private DateTime _emergencyCalmSince = DateTime.MaxValue;
     private DateTime _lastLesson = DateTime.Now, _lastSpoke = DateTime.MinValue, _lastTick = DateTime.MinValue;
     private int _announcedCpu = -100, _announcedGpu = -100;
+    private int _learnSamples; // consecutive samples taken while she drives the fans (#11)
     private Mood _lastMood = Mood.Happy;
 
     public Personality Personality { get; set; } = Personality.Balanced;
@@ -84,6 +85,8 @@ public sealed class CoolingBrain
     {
         var p = Profile;
         Observe(s);
+        if (!Learning) _learnSamples = 0;
+        else if (++_learnSamples == 1) _lastLesson = s.Time;
 
         double cpuPred = _cpuEma + Math.Max(CpuSlope, CpuSlope * 0.5) * LookaheadMinutes;
         double gpuPred = _gpuEma + Math.Max(GpuSlope, GpuSlope * 0.5) * LookaheadMinutes;
@@ -154,6 +157,7 @@ public sealed class CoolingBrain
         {
             _window.Clear();
             _gpuWindow.Clear();
+            _emergencyCalmSince = DateTime.MaxValue; // time asleep is not observed calm (#10)
         }
         if (_window.Count == 0)
         {
@@ -240,7 +244,7 @@ public sealed class CoolingBrain
     /// <summary>Every 30 s: judge the last half-minute and bend the curve.</summary>
     private Decision? Learn(SensorSample s, Profile p)
     {
-        if (!Learning || s.Time - _lastLesson < LessonInterval || _window.Count < SlopeWindow) return null;
+        if (!Learning || _learnSamples < SlopeWindow || s.Time - _lastLesson < LessonInterval) return null;
         _lastLesson = s.Time;
 
         Decision? d = null;
@@ -302,8 +306,10 @@ public sealed class CoolingBrain
     /// <summary>Forget output state, e.g. after the user switches back to her control.</summary>
     public void Reset()
     {
+        // Selecting a mode or personality must not cut an emergency short (#8): only the output
+        // memory is cleared; the emergency and its calm timer stay as they are.
         _cpuOut = _gpuOut = -1;
-        _emergency = false;
         _announcedCpu = _announcedGpu = -100;
+        _learnSamples = 0;
     }
 }

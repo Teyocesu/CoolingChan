@@ -29,6 +29,16 @@ public sealed class Settings
     public string Language { get; set; } = "auto"; // auto | es | en
     public int PollSeconds { get; set; } = 2;
 
+    /// <summary>Repairs values a hand-edited or old settings file may carry.</summary>
+    public void Normalize()
+    {
+        // a zero or negative period turns System.Threading.Timer into a one-shot (#9)
+        PollSeconds = PollSeconds < 1 ? 2 : Math.Min(PollSeconds, 60);
+        ManualCpu = Math.Clamp(ManualCpu, 0, 100);
+        ManualGpu = Math.Clamp(ManualGpu, 0, 100);
+        if (Language is not ("auto" or "es" or "en")) Language = "auto";
+    }
+
     // ---- persistence --------------------------------------------------------------
     public static string Folder { get; internal set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CoolingChan");

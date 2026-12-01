@@ -321,8 +321,11 @@ public sealed class MainForm : Form
     private void DrawCards(Graphics g, SensorSample s)
     {
         float x = 312, w = 146, gap = 12;
-        GaugeCard(g, new RectangleF(x, 64, w, 116), Strings.T("ui.cpu"), s.CpuTemp, $"{s.CpuFanRpm} RPM", Theme.Ice);
-        GaugeCard(g, new RectangleF(x + (w + gap), 64, w, 116), Strings.T("ui.gpu"), s.GpuTemp, $"{s.GpuFanRpm} RPM", Theme.Gpu);
+        // while telemetry is lost the last sample is not presented as current (#15)
+        bool stale = _app.TelemetryStale;
+        string noData = Strings.T("ui.noData").ToUpperInvariant();
+        GaugeCard(g, new RectangleF(x, 64, w, 116), Strings.T("ui.cpu"), stale ? 0 : s.CpuTemp, stale ? noData : $"{s.CpuFanRpm} RPM", Theme.Ice);
+        GaugeCard(g, new RectangleF(x + (w + gap), 64, w, 116), Strings.T("ui.gpu"), stale ? 0 : s.GpuTemp, stale ? noData : $"{s.GpuFanRpm} RPM", Theme.Gpu);
 
         var cmd = _app.Current;
         string fan = cmd.Mode switch { FanMode.Max => "MAX", FanMode.Custom => $"{Math.Max(cmd.CpuPercent, cmd.GpuPercent)}%", _ => "AUTO" };
@@ -664,7 +667,9 @@ public sealed class MainForm : Form
         Toggle(g, new RectangleF(c1, r.Y + 59, cw * 2, 28), Strings.T("ui.nitroKey"), st.NitroKeyOpensChan, () => { st.NitroKeyOpensChan = !st.NitroKeyOpensChan; Changed(); });
         Toggle(g, new RectangleF(c2, r.Y + 32, cw, 28), Strings.T("ui.startup"), _startup, () =>
         {
-            if (StartupTask.Set(!_startup)) _startup = !_startup;
+            // the switch shows what is really registered, even after a half-done change (#17)
+            if (!StartupTask.Set(!_startup)) _app.Say("d.startupPartial");
+            _startup = StartupTask.IsEnabled();
             Invalidate();
         });
         SlantButton(g, new RectangleF(c1, r.Y + 90, cw - 4, 24), Strings.T("ui.language"), () =>

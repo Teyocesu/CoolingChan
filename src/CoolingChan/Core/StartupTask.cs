@@ -16,7 +16,10 @@ public static class StartupTask
     private const string LogonTask = "CoolingChan";
     private const string OpenTask = "CoolingChan Open";
 
-    public static bool IsEnabled() => Run($"/Query /TN \"{LogonTask}\"") == 0;
+    /// <summary>"Start with Windows" is on exactly when the logon task exists.</summary>
+    public static bool IsEnabled() => Exists(LogonTask);
+
+    private static bool Exists(string task) => Run($"/Query /TN \"{task}\"") == 0;
 
     /// <summary>Starts the elevated on-demand task; false when it is not registered.</summary>
     public static bool RunOpenTask() => Run($"/Run /TN \"{OpenTask}\"") == 0;
@@ -26,8 +29,10 @@ public static class StartupTask
     {
         if (!enabled)
         {
-            Run($"/Delete /TN \"{OpenTask}\" /F");
-            return Run($"/Delete /TN \"{LogonTask}\" /F") == 0;
+            // both must end up gone; a task that was already missing counts as removed (#17)
+            bool open = Run($"/Delete /TN \"{OpenTask}\" /F") == 0 || !Exists(OpenTask);
+            bool logon = Run($"/Delete /TN \"{LogonTask}\" /F") == 0 || !Exists(LogonTask);
+            return open && logon;
         }
         return Create(LogonTask, atLogon: true, args: "--tray", policy: "IgnoreNew")
             && Create(OpenTask, atLogon: false, args: "", policy: "Parallel");
@@ -64,7 +69,12 @@ public static class StartupTask
         finally { try { File.Delete(tmp); } catch { } }
     }
 
-    private static int Run(string args)
+    /// <summary>schtasks runner (replaceable in tests).</summary>
+    internal static Func<string, int> Runner { get; set; } = RunSchtasks;
+
+    private static int Run(string args) => Runner(args);
+
+    private static int RunSchtasks(string args)
     {
         try
         {

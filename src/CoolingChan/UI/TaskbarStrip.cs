@@ -213,8 +213,10 @@ public sealed class TaskbarStrip : Form
         if (!crispText) return areas;
 
         float x = bar.X + 62;
-        x = Reading(g, x, bar.Y, "CPU", s.CpuTemp == 0 ? "--" : $"{s.CpuTemp}°", s.CpuTemp == 0 ? Theme.Muted : Theme.TempColor(s.CpuTemp));
-        x = Reading(g, x, bar.Y, "GPU", s.GpuTemp == 0 ? "--" : $"{s.GpuTemp}°", s.GpuTemp == 0 ? Theme.Muted : Theme.TempColor(s.GpuTemp));
+        bool stale = _app.TelemetryStale; // never show an old reading as current (#15)
+        int cpuT = stale ? 0 : s.CpuTemp, gpuT = stale ? 0 : s.GpuTemp;
+        x = Reading(g, x, bar.Y, "CPU", cpuT == 0 ? "--" : $"{cpuT}°", cpuT == 0 ? Theme.Muted : Theme.TempColor(cpuT));
+        x = Reading(g, x, bar.Y, "GPU", gpuT == 0 ? "--" : $"{gpuT}°", gpuT == 0 ? Theme.Muted : Theme.TempColor(gpuT));
 
         var cmd = _app.Current;
         string fan = cmd.Mode switch

@@ -24,6 +24,9 @@ public sealed class AppController : IDisposable
     private volatile bool _forceApply;
     private int _historyCount, _historyHead, _errors;
     private bool _releasedToAuto; // Auto confirmed by the firmware during the current sensor outage
+    private readonly object _hwLock = new(); // fan writes vs. shutdown
+    private volatile bool _stopping;          // set by Dispose: no fan writes afterwards (#6)
+    private DateTime _lastModeWrite = DateTime.MinValue;
     private FanCommand? _applied;
     private DateTime _lastApply = DateTime.MinValue, _lastSave = DateTime.Now;
     private int _busy;
@@ -41,6 +44,12 @@ public sealed class AppController : IDisposable
     public IReadOnlyList<PerfMode> PerfModes => _hw.SupportedModes;
     private int _perfPoll;
 
+    /// <summary>Clock used for re-assert timing (replaceable in tests).</summary>
+    internal Func<DateTime> Now { get; set; } = () => DateTime.Now;
+
+    /// <summary>True while sensor reads are failing: the shown sample is old (#15).</summary>
+    public bool TelemetryStale => Volatile.Read(ref _errors) >= 2;
+
     public event Action<SensorSample>? Updated;
     public event Action<Decision>? Decided;
 
@@ -53,6 +62,7 @@ public sealed class AppController : IDisposable
         _ui = SynchronizationContext.Current as WindowsFormsSynchronizationContext
               ?? throw new InvalidOperationException("AppController must be created on the UI thread.");
         Settings = settings;
+        Settings.Normalize();
         Brain = new CoolingBrain(Settings.Load<BrainMemory>("brain.json")) { Personality = settings.Personality };
         NitroSenseRunning = IsNitroSenseRunning();
         // restore the user's laptop profile so NitroSense isn't needed after boot
@@ -63,7 +73,7 @@ public sealed class AppController : IDisposable
         }
         catch { /* profile control is optional */ }
         _timer = new System.Threading.Timer(_ => Tick(), null,
-            startTimer ? 300 : Timeout.Infinite, startTimer ? settings.PollSeconds * 1000 : Timeout.Infinite);
+            startTimer ? 300 : Timeout.Infinite, startTimer ? Settings.PollSeconds * 1000 : Timeout.Infinite);
     }
 
     public SensorSample[] History()
@@ -79,6 +89,7 @@ public sealed class AppController : IDisposable
 
     public void SetControl(ControlMode mode)
     {
+        if (mode == Settings.Control) return;
         Settings.Control = mode;
         lock (_brainLock) Brain.Reset();
         _forceApply = true;
@@ -96,6 +107,7 @@ public sealed class AppController : IDisposable
 
     public void SetPersonality(Personality p)
     {
+        if (p == Settings.Personality) return;
         Settings.Personality = p;
         lock (_brainLock) { Brain.Personality = p; Brain.Reset(); }
         SaveAll();
@@ -153,21 +165,33 @@ public sealed class AppController : IDisposable
 
     private void Tick()
     {
-        if (Interlocked.Exchange(ref _busy, 1) == 1) return;
+        if (_stopping || Interlocked.Exchange(ref _busy, 1) == 1) return;
         try
         {
             SensorSample s;
             try
             {
                 s = _hw.Read();
-                if (s.CpuTemp <= 0 || s.CpuTemp > 115 || s.GpuTemp > 115) throw new IOException("implausible reading");
+                if (_stopping) return; // shutdown began while the read was in flight (#6)
+                // only the CPU temperature is mandatory; a bad optional channel is dropped on its
+                // own so it can't hide a CPU emergency (#7)
+                if (s.CpuTemp <= 0 || s.CpuTemp > 115) throw new IOException("implausible CPU reading");
+                if (s.GpuTemp < 0 || s.GpuTemp > 115) s = s with { GpuTemp = 0 };
+                if (s.SysTemp < 0 || s.SysTemp > 115) s = s with { SysTemp = 0 };
+                bool wasLost = _errors >= 3;
                 _errors = 0;
                 _releasedToAuto = false;
+                if (wasLost) Publish(new Decision(DateTime.Now, Mood.Happy, "d.sensorsBack", Array.Empty<object>(), Current, true));
             }
             catch
             {
+                int errors = Interlocked.Increment(ref _errors);
+                // telemetry loss is reported on its own, whether or not Auto succeeds (#15)
+                if (errors == 3)
+                    Publish(new Decision(DateTime.Now, Mood.Worried, "d.sensorsLost", Array.Empty<object>(), Current, true));
                 // from the 3rd consecutive failure on, keep trying until the firmware takes over (#1)
-                if (++_errors >= 3 && !_releasedToAuto) Fallback();
+                if (errors >= 3 && !_releasedToAuto) Fallback();
+                if (errors >= 2) { var last = Latest; _ui.Post(_ => Updated?.Invoke(last), null); }
                 return;
             }
 
@@ -239,18 +263,37 @@ public sealed class AppController : IDisposable
     {
         FanCommand? last;
         lock (_applyLock) last = _applied;
+        var now = Now();
         bool force = _forceApply;
         bool changed = force || last is not { } a || a != cmd;
-        if (!changed && DateTime.Now - _lastApply < TimeSpan.FromSeconds(30)) return;
-        try
+        // the firmware mode is re-asserted every 30 s from its last write, even while the
+        // percentages keep changing, in case another tool switched it (#14)
+        bool modeDue = now - _lastModeWrite >= TimeSpan.FromSeconds(30);
+        if (!changed && !modeDue) return;
+
+        lock (_hwLock)
         {
-            if (force || last?.Mode != cmd.Mode || !changed) _hw.SetMode(cmd.Mode);
-            if (cmd.Mode == FanMode.Custom) _hw.SetSpeed(cmd.CpuPercent, cmd.GpuPercent);
-            lock (_applyLock) _applied = cmd;
-            _forceApply = false;
-            _lastApply = DateTime.Now;
+            if (_stopping) return;
+            try
+            {
+                if (force || last?.Mode != cmd.Mode || modeDue)
+                {
+                    _hw.SetMode(cmd.Mode);
+                    _lastModeWrite = now;
+                }
+                if (cmd.Mode == FanMode.Custom && (changed || modeDue)) _hw.SetSpeed(cmd.CpuPercent, cmd.GpuPercent);
+                lock (_applyLock) _applied = cmd;
+                _forceApply = false;
+                _lastApply = now;
+            }
+            catch
+            {
+                // half applied (e.g. mode accepted, speed refused): the real state is unknown,
+                // so forget the cache and re-assert everything next tick (#13)
+                lock (_applyLock) _applied = null;
+                _forceApply = true;
+            }
         }
-        catch { /* try again next tick */ }
     }
 
     /// <summary>
@@ -260,12 +303,16 @@ public sealed class AppController : IDisposable
     /// </summary>
     private void Fallback()
     {
-        try { _hw.SetMode(FanMode.Auto); }
-        catch { return; }
+        lock (_hwLock)
+        {
+            if (_stopping) return;
+            try { _hw.SetMode(FanMode.Auto); }
+            catch { return; }
+        }
         _releasedToAuto = true;
         var auto = new FanCommand(FanMode.Auto, 0, 0);
         lock (_applyLock) _applied = auto;
-        Publish(new Decision(DateTime.Now, Mood.Worried, "d.error", Array.Empty<object>(), auto, true));
+        Publish(new Decision(DateTime.Now, Mood.Worried, "d.autoSafe", Array.Empty<object>(), auto, true));
     }
 
     private void Publish(Decision d) => _ui.Post(_ =>
@@ -311,12 +358,16 @@ public sealed class AppController : IDisposable
     /// <summary>Stops the loop and hands the fans back to the firmware.</summary>
     public void Dispose()
     {
+        _stopping = true; // from here on no tick writes to the fans (#6)
         _timer.Dispose();
         // wait for an in-flight tick, but never hang the exit on a stuck WMI call
         var until = DateTime.Now.AddSeconds(3);
         while (Volatile.Read(ref _busy) == 1 && DateTime.Now < until) Thread.Sleep(10);
-        try { _hw.SetMode(FanMode.Auto); } catch { }
+        lock (_hwLock)
+        {
+            try { _hw.SetMode(FanMode.Auto); } catch { }
+        }
         SaveAll();
-        _hw.Dispose();
+        lock (_hwLock) _hw.Dispose();
     }
 }

@@ -61,11 +61,19 @@ public sealed class TrayIcons : IDisposable
 
         var mood = _app.Settings.Control == ControlMode.CoolingChan ? _app.Brain.Mood : Mood.Happy;
         if (mood != _lastMood) { _lastMood = mood; SetIcon(_chan, ChanIcon(mood)); }
-        _chan.Text = Trim($"Cooling-chan · CPU {s.CpuTemp}° · GPU {s.GpuTemp}° · {s.CpuFanRpm}/{s.GpuFanRpm} rpm");
+        bool stale = _app.TelemetryStale; // (#15)
+        string noData = Strings.T("ui.noData");
+        _chan.Text = Trim(stale
+            ? $"Cooling-chan · {noData}"
+            : $"Cooling-chan · CPU {s.CpuTemp}° · GPU {s.GpuTemp}° · {s.CpuFanRpm}/{s.GpuFanRpm} rpm");
 
         if (!temps) return;
-        if (s.CpuTemp != _lastCpu) { _lastCpu = s.CpuTemp; SetIcon(_cpu, NumberIcon(s.CpuTemp, Theme.Ice)); _cpu.Text = $"CPU {s.CpuTemp}°C · {s.CpuFanRpm} rpm"; }
-        if (s.GpuTemp != _lastGpu) { _lastGpu = s.GpuTemp; SetIcon(_gpu, NumberIcon(s.GpuTemp, Theme.Gpu)); _gpu.Text = $"GPU {s.GpuTemp}°C · {s.GpuFanRpm} rpm"; }
+        int cpu = stale ? -1 : s.CpuTemp, gpu = stale ? -1 : s.GpuTemp;
+        // icons are cached per value; the tooltips (RPM) refresh on every sample (#16)
+        if (cpu != _lastCpu) { _lastCpu = cpu; SetIcon(_cpu, NumberIcon(cpu, Theme.Ice)); }
+        if (gpu != _lastGpu) { _lastGpu = gpu; SetIcon(_gpu, NumberIcon(gpu, Theme.Gpu)); }
+        _cpu.Text = stale ? $"CPU · {noData}" : $"CPU {s.CpuTemp}°C · {s.CpuFanRpm} rpm";
+        _gpu.Text = stale ? $"GPU · {noData}" : $"GPU {s.GpuTemp}°C · {s.GpuFanRpm} rpm";
     }
 
     private static string Trim(string s) => s.Length > 127 ? s[..127] : s;
@@ -87,10 +95,10 @@ public sealed class TrayIcons : IDisposable
         {
             g.Clear(Color.Transparent);
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            string text = Math.Clamp(value, 0, 99).ToString();
+            string text = value < 0 ? "--" : Math.Clamp(value, 0, 99).ToString();
             using var f = new Font(Theme.Family, n * 0.74f, FontStyle.Bold, GraphicsUnit.Pixel);
             var size = g.MeasureString(text, f, n, StringFormat.GenericTypographic);
-            using var b = new SolidBrush(Theme.TempColor(value) == Theme.Ice ? Color.White : Theme.TempColor(value));
+            using var b = new SolidBrush(value < 0 ? Theme.Muted : Theme.TempColor(value) == Theme.Ice ? Color.White : Theme.TempColor(value));
             g.DrawString(text, f, b, (n - size.Width) / 2f, (n * 0.86f - size.Height) / 2f, StringFormat.GenericTypographic);
             using var bar = new SolidBrush(accent);
             g.FillRectangle(bar, n * 0.12f, n * 0.86f, n * 0.76f, Math.Max(2, n / 8f));

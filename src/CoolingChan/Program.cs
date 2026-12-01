@@ -52,10 +52,12 @@ internal static class Program
         // install the UI sync context now: AppController captures it to marshal sensor events
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
         var settings = Settings.Load<Settings>("settings.json");
+        settings.Normalize();
         string? langArg = args.FirstOrDefault(a => a.StartsWith("--lang="))?[7..];
         Strings.Init(langArg ?? settings.Language);
 
         IFanHardware? hw = null;
+        Mutex? demoMutex = null;
         if (!demo)
         {
             hw = AcerWmi.TryOpen(out var error);
@@ -64,9 +66,22 @@ internal static class Program
                 var answer = MessageBox.Show(Strings.T("err.body", error ?? "?"), Strings.T("err.title"),
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 if (answer != DialogResult.Yes) return 1;
-                // simulated sensors must never learn into the real files (#4)
+                // From here this process is a demo: give the real controller's slot back so a
+                // normal launch can still start it once WMI works (#12), and take the demo's
+                // mutex, events, data files (#4) and language instead.
+                mutex.ReleaseMutex();
+                demoMutex = new Mutex(true, "CoolingChan.Demo", out bool demoFirst);
+                Signals.Suffix = ".Demo";
+                if (!demoFirst)
+                {
+                    Signals.Send(Signals.Show);
+                    demoMutex.Dispose();
+                    return 0;
+                }
                 Settings.FilePrefix = "demo-";
                 settings = Settings.Load<Settings>("settings.json");
+                settings.Normalize();
+                Strings.Init(langArg ?? settings.Language);
             }
         }
         hw ??= new DemoHardware();
@@ -75,6 +90,7 @@ internal static class Program
         using var ctx = new CoolingChanContext(hw, settings, showWindow: !tray,
             snapDir: snap >= 0 && snap + 1 < args.Length ? args[snap + 1] : null);
         Application.Run(ctx);
+        demoMutex?.Dispose();
         return 0;
     }
 
