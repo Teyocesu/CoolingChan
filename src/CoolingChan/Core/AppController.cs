@@ -105,6 +105,19 @@ public sealed class AppController : IDisposable
         catch { /* firmware refused; keep the old value */ }
     }
 
+    /// <summary>Closes NitroSense completely (its window and resident background processes).</summary>
+    public void CloseNitroSense()
+    {
+        foreach (var p in Process.GetProcessesByName("NitroSense"))
+        {
+            try { p.Kill(entireProcessTree: true); p.WaitForExit(2000); }
+            catch { /* already gone or protected */ }
+            finally { p.Dispose(); }
+        }
+        NitroSenseRunning = Process.GetProcessesByName("NitroSense").Length > 0;
+        if (!NitroSenseRunning) Say("d.nitroClosed");
+    }
+
     public void SetManual(int cpu, int gpu)
     {
         Settings.ManualCpu = cpu;
@@ -182,9 +195,12 @@ public sealed class AppController : IDisposable
             }
             _ui.Post(_ => Updated?.Invoke(s), null);
 
+            if (_perfPoll % 15 == 0) // every ~30 s
+                NitroSenseRunning = Process.GetProcessesByName("NitroSense").Length > 0;
+
             if (DateTime.Now - _lastSave > TimeSpan.FromMinutes(5))
             {
-                NitroSenseRunning = Process.GetProcessesByName("NitroSense").Length > 0;
+                _lastSave = DateTime.Now; // was never reset: saved every tick after the first 5 min
                 SaveAll();
             }
         }

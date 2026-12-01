@@ -156,7 +156,21 @@ public sealed class MainForm : Form
         using var chipF = Theme.F(7.5f, FontStyle.Bold | FontStyle.Italic);
         if (_app.IsDemo) x = Theme.Chip(g, Strings.T("ui.demo"), chipF, x, 19, Theme.Warn, solid: true) + 6;
         if (_app.NitroSenseRunning)
-            Theme.Chip(g, "! " + Strings.T("ui.nitroWarn"), chipF, x, 19, Theme.Warn, maxWidth: W - 110 - x);
+        {
+            // warning + one-click close button right next to it
+            using var btnF = Theme.F(7.5f, FontStyle.Bold | FontStyle.Italic);
+            string btn = Strings.T("ui.closeNitro").ToUpperInvariant();
+            float btnW = g.MeasureText(btn, btnF).Width + 16;
+            float right = Theme.Chip(g, "! " + Strings.T("ui.nitroWarn"), chipF, x, 19, Theme.Warn, maxWidth: W - 110 - x - btnW - 6);
+            var br = new RectangleF(right + 4, 18, btnW, 20);
+            bool hover = br.Contains(_mouse);
+            using (var p = Theme.Slant(br, 5))
+            using (var b = new SolidBrush(hover ? Theme.Lerp(Theme.Warn, Color.Black, 0.15f) : Theme.Warn))
+                g.FillPath(b, p);
+            using var wb = new SolidBrush(Color.White);
+            g.DrawText(btn, btnF, wb, br, new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center });
+            _hits.Add((br, () => { _app.CloseNitroSense(); Invalidate(); }));
+        }
 
         TitleButton(g, new RectangleF(W - 92, 10, 36, 30), false, () => WindowState = FormWindowState.Minimized);
         TitleButton(g, new RectangleF(W - 50, 10, 36, 30), true, Hide);

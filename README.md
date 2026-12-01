@@ -86,7 +86,7 @@ dotnet run -c Release --project src/CoolingChan
 - `--demo` runs with simulated sensors. It needs no admin rights or Acer hardware and keeps its data separate.
 - `--tray` starts hidden in the tray.
 
-**Close NitroSense** while Cooling-chan is in control. Both apps write to the same interface, and NitroSense may override her settings. She re-applies her settings every 30 seconds and shows a warning while NitroSense is running.
+**Close NitroSense** while Cooling-chan is in control. Both apps write to the same interface, and NitroSense may override her settings. She re-applies her settings every 30 seconds. While NitroSense is running, a warning with a **Close it** button appears in the title bar and shuts NitroSense down completely in one click.
 
 ## Safety
 
