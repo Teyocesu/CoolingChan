@@ -102,7 +102,7 @@ While the discrete GPU is powered down its temperature sensor reads nothing (0),
 - If a fan command is only half applied (mode accepted, speed refused), the state is treated as unknown and fully re-applied on the next tick.
 - Implausible readings (≤ 0 or > 115 °C) are dropped.
 - Speeds never go below the personality's floor.
-- The firmware fan mode is re-asserted every 30 s from its last write, even while the percentages keep changing, in case another tool overwrote it.
+- The firmware fan mode is re-asserted every 30 s from its last write, even while the percentages keep changing, in case another tool overwrote it. In **Auto** it is sent once and then left alone, so another tool can drive the fans.
 
 ## Tests
 

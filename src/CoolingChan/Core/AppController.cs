@@ -267,8 +267,9 @@ public sealed class AppController : IDisposable
         bool force = _forceApply;
         bool changed = force || last is not { } a || a != cmd;
         // the firmware mode is re-asserted every 30 s from its last write, even while the
-        // percentages keep changing, in case another tool switched it (#14)
-        bool modeDue = now - _lastModeWrite >= TimeSpan.FromSeconds(30);
+        // percentages keep changing, in case another tool switched it (#14). Auto means
+        // "hands off": it is sent once and then other tools are left alone.
+        bool modeDue = cmd.Mode != FanMode.Auto && now - _lastModeWrite >= TimeSpan.FromSeconds(30);
         if (!changed && !modeDue) return;
 
         lock (_hwLock)

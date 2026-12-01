@@ -6,6 +6,7 @@ using Xunit;
 namespace CoolingChan.Tests;
 
 /// <summary>Regression tests for issues #6 to #18.</summary>
+[Collection(SharedStateCollection.Name)]
 public class IssueTests2
 {
     private static SensorSample S(DateTime t, int cpu, int gpu, float load = 20) => new(t, cpu, gpu, 40, 3000, 3000, load);
