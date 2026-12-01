@@ -14,6 +14,7 @@
 - **Drives the fans by herself.** Cooling-chan predicts where your temperatures are heading and picks a fan speed before the heat arrives. She jumps to **MAX** when a component nears its throttling limit and slows the fans down gently when things calm down.
 - **Learns your laptop.** Every 30 seconds she grades her own decisions and bends her fan curve, adding air where it ran hot and removing noise where it was not needed. What she learns is saved and improves over days.
 - **Lives next to your clock.** A mini bar above the taskbar shows her face, CPU/GPU temperatures and fan speed. When she makes a decision, a speech bubble pops up. Optional tray icons show the temperatures as numbers.
+- **Explains itself.** Rest the mouse on a section title, a card or an option and a short description appears (English and Spanish).
 - **Stays out of the way.** Around **0.2 % of one CPU core and ~18 MB of private memory** while running in the background.
 
 <p align="center">

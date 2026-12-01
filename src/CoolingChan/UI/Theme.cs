@@ -95,7 +95,7 @@ public static class Theme
     }
 
     /// <summary>Section header: navy slanted plate with white italic text and a yellow tick.</summary>
-    public static void Header(Graphics g, string text, float x, float y)
+    public static RectangleF Header(Graphics g, string text, float x, float y)
     {
         using var f = F(8f, FontStyle.Bold | FontStyle.Italic);
         var size = g.MeasureText(text, f);
@@ -104,6 +104,7 @@ public static class Theme
         using (var p = Slant(new RectangleF(r.Right + 2, y, 9, 19), 6)) using (var b = new SolidBrush(Yellow)) g.FillPath(b, p);
         using var tb = new SolidBrush(Color.White);
         g.DrawText(text, f, tb, x + 9, y + 1.5f);
+        return new RectangleF(x, y, r.Width + 13, r.Height);
     }
 
     /// <summary>Soft radial light (halo backdrops).</summary>

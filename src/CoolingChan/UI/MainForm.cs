@@ -20,6 +20,13 @@ public sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _anim = new() { Interval = 110 };
     private readonly List<(RectangleF Rect, Action Click)> _hits = new();
     private readonly List<(RectangleF Rect, Action<float> Drag)> _sliders = new();
+
+    // hover descriptions: areas registered while painting, shown after a short rest
+    private readonly List<(RectangleF Rect, string Key)> _tips = new();
+    private readonly System.Windows.Forms.Timer _tipTimer = new() { Interval = 450 };
+    private string? _tipHover, _tipShown;
+    private PointF _tipAt;
+    private RectangleF _tipRect;
     private Action<float>? _activeSlider;
     private PointF _mouse = new(-1, -1);
     private bool _startup;
@@ -57,6 +64,13 @@ public sealed class MainForm : Form
         _app.Updated += _ => { if (Visible && WindowState != FormWindowState.Minimized) Invalidate(); };
         _app.Decided += _ => { if (Visible) Invalidate(); };
         _anim.Tick += (_, _) => Animate();
+        _tipTimer.Tick += (_, _) =>
+        {
+            _tipTimer.Stop();
+            _tipShown = _tipHover;
+            _tipAt = _mouse;
+            Invalidate();
+        };
         VisibleChanged += (_, _) => { if (Visible) _anim.Start(); else _anim.Stop(); };
         Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) _anim.Stop(); else if (Visible) _anim.Start(); };
     }
@@ -127,11 +141,13 @@ public sealed class MainForm : Form
         if (Scaled(Portrait).Contains(e.ClipRectangle))
         {
             DrawShowcase(g, mood);
+            DrawTooltip(g);
             return;
         }
 
         _hits.Clear();
         _sliders.Clear();
+        _tips.Clear();
         var s = _app.Latest;
 
         Theme.Backdrop(g, new RectangleF(0, 0, W, H));
@@ -143,6 +159,44 @@ public sealed class MainForm : Form
         DrawControls(g);
         DrawCurve(g);
         DrawToggles(g);
+        DrawTooltip(g);
+    }
+
+    private void Tip(RectangleF r, string key) => _tips.Add((r, key));
+
+    /// <summary>Navy bubble with a short explanation of what is under the mouse.</summary>
+    private void DrawTooltip(Graphics g)
+    {
+        if (_tipShown == null) { _tipRect = RectangleF.Empty; return; }
+        string text = Strings.T(_tipShown);
+        using var f = Theme.F(8.5f);
+        const float pad = 10, maxW = 250;
+        var size = g.MeasureText(text, f, (int)maxW);
+        var box = new RectangleF(_tipAt.X + 12, _tipAt.Y + 20, size.Width + pad * 2, size.Height + pad * 2 - 2);
+        if (box.Right > W - 8) box.X = W - 8 - box.Width;
+        if (box.Bottom > H - 8) box.Y = _tipAt.Y - 12 - box.Height; // flip above the cursor
+        if (box.X < 8) box.X = 8;
+        Theme.Shadow(g, box, 8, 30);
+        using (var p = Theme.Round(box, 8))
+        using (var b = new SolidBrush(Color.FromArgb(246, Theme.Text)))
+            g.FillPath(b, p);
+        using (var p = Theme.Slant(new RectangleF(box.X + 10, box.Y - 3, 22, 4), 2))
+        using (var y = new SolidBrush(Theme.Yellow))
+            g.FillPath(y, p);
+        using var tb = new SolidBrush(Color.White);
+        g.DrawText(text, f, tb, new RectangleF(box.X + pad, box.Y + pad - 1, size.Width + 2, size.Height + 2));
+        _tipRect = RectangleF.Inflate(box, 8, 8);
+    }
+
+    private void HideTip()
+    {
+        _tipTimer.Stop();
+        _tipHover = null;
+        if (_tipShown != null)
+        {
+            _tipShown = null;
+            Invalidate(Rectangle.Round(Scaled(_tipRect)));
+        }
     }
 
     // ---- title bar ------------------------------------------------------------------
@@ -208,10 +262,11 @@ public sealed class MainForm : Form
         using var wb = new SolidBrush(Color.White);
         g.DrawText("Cooling-chan", nf, wb, plate.X + 16, plate.Y + 4);
         using var cf = Theme.F(7.5f, FontStyle.Bold | FontStyle.Italic);
-        Theme.Chip(g, MoodName(mood).ToUpperInvariant(), cf, 212, 346, MoodColor(mood), solid: true);
+        float chipRight = Theme.Chip(g, MoodName(mood).ToUpperInvariant(), cf, 212, 346, MoodColor(mood), solid: true);
+        Tip(new RectangleF(212, 344, chipRight - 212, 22), "tip.mood");
 
         // chat feed (oldest at the top, newest at the bottom, like a messaging app)
-        Theme.Header(g, "CHAT", 28, 384);
+        Tip(Theme.Header(g, "CHAT", 28, 384), "tip.chat");
         using var tf = Theme.F(7, FontStyle.Italic);
         using var mb = new SolidBrush(Theme.Muted);
         using (var sep = new Pen(Theme.Line, 1)) g.DrawLine(sep, 28, 411, card.Right - 12, 411);
@@ -321,6 +376,10 @@ public sealed class MainForm : Form
     private void DrawCards(Graphics g, SensorSample s)
     {
         float x = 312, w = 146, gap = 12;
+        Tip(new RectangleF(x, 64, w, 116), "tip.cpu");
+        Tip(new RectangleF(x + (w + gap), 64, w, 116), "tip.gpu");
+        Tip(new RectangleF(x + 2 * (w + gap), 64, w, 116), "tip.fans");
+        Tip(new RectangleF(x + 3 * (w + gap), 64, w, 116), "tip.load");
         // while telemetry is lost the last sample is not presented as current (#15)
         bool stale = _app.TelemetryStale;
         string noData = Strings.T("ui.noData").ToUpperInvariant();
@@ -401,7 +460,7 @@ public sealed class MainForm : Form
     {
         var r = new RectangleF(312, 192, 620, 140);
         Theme.Card(g, r);
-        Theme.Header(g, Strings.T("ui.history").ToUpperInvariant(), r.X + 12, r.Y + 12);
+        Tip(Theme.Header(g, Strings.T("ui.history").ToUpperInvariant(), r.X + 12, r.Y + 12), "tip.history");
 
         using var lf = Theme.F(7.5f, FontStyle.Bold | FontStyle.Italic);
         using var mb = new SolidBrush(Theme.Muted);
@@ -481,7 +540,7 @@ public sealed class MainForm : Form
     {
         var r = new RectangleF(312, 344, 620, 46);
         Theme.Card(g, r);
-        Theme.Header(g, Strings.T("ui.perf").ToUpperInvariant(), r.X + 12, r.Y + 13);
+        Tip(Theme.Header(g, Strings.T("ui.perf").ToUpperInvariant(), r.X + 12, r.Y + 13), "tip.perf");
 
         var modes = _app.PerfModes;
         var current = _app.PerfMode;
@@ -489,6 +548,7 @@ public sealed class MainForm : Form
         Segmented(g, new RectangleF(r.X + 188, r.Y + 8, r.Width - 200, 30),
             modes.Select(Strings.PerfName).ToArray(), sel,
             i => { _app.SetPerfMode(modes[i]); Invalidate(); },
+            tips: modes.Select(m => "tip.perf." + m.ToString().ToLowerInvariant()).ToArray(),
             selected2: current == PerfMode.Turbo ? Theme.Hot : current == PerfMode.Eco ? Color.FromArgb(34, 180, 120) : null);
     }
 
@@ -504,15 +564,17 @@ public sealed class MainForm : Form
         var r = new RectangleF(312, 402, 304, 242);
         Theme.Card(g, r);
 
-        Theme.Header(g, Strings.T("ui.control").ToUpperInvariant(), r.X + 12, r.Y + 12);
+        Tip(Theme.Header(g, Strings.T("ui.control").ToUpperInvariant(), r.X + 12, r.Y + 12), "tip.control");
         Segmented(g, new RectangleF(r.X + 12, r.Y + 38, r.Width - 24, 30),
             new[] { "ui.ctl.chan", "ui.ctl.auto", "ui.ctl.max", "ui.ctl.manual" }.Select(k => Strings.T(k)).ToArray(),
-            (int)_app.Settings.Control, i => { _app.SetControl((ControlMode)i); Invalidate(); });
+            (int)_app.Settings.Control, i => { _app.SetControl((ControlMode)i); Invalidate(); },
+            tips: new[] { "tip.ctl.chan", "tip.ctl.auto", "tip.ctl.max", "tip.ctl.manual" });
 
-        Theme.Header(g, Strings.T("ui.personality").ToUpperInvariant(), r.X + 12, r.Y + 80);
+        Tip(Theme.Header(g, Strings.T("ui.personality").ToUpperInvariant(), r.X + 12, r.Y + 80), "tip.personality");
         Segmented(g, new RectangleF(r.X + 12, r.Y + 106, r.Width - 24, 30),
             new[] { "ui.p.silent", "ui.p.balanced", "ui.p.chill" }.Select(k => Strings.T(k)).ToArray(),
-            (int)_app.Settings.Personality, i => { _app.SetPersonality((Personality)i); Invalidate(); });
+            (int)_app.Settings.Personality, i => { _app.SetPersonality((Personality)i); Invalidate(); },
+            tips: new[] { "tip.p.silent", "tip.p.balanced", "tip.p.chill" });
 
         if (_app.Settings.Control == ControlMode.Manual)
         {
@@ -525,16 +587,28 @@ public sealed class MainForm : Form
 
         var p = _app.Brain.Profile;
         float tw = (r.Width - 24 - 16) / 3f, ty = r.Y + 148;
-        Tile(g, new RectangleF(r.X + 12, ty, tw, 46), Strings.Spanish ? "OBJETIVO" : "TARGET", $"{p.CpuTarget}°/{p.GpuTarget}°", Theme.Ice);
-        Tile(g, new RectangleF(r.X + 20 + tw, ty, tw, 46), Strings.Spanish ? "MÁX. A" : "MAX AT", $"{p.CpuLimit}°/{p.GpuLimit}°", Theme.Hot);
-        Tile(g, new RectangleF(r.X + 28 + 2 * tw, ty, tw, 46), Strings.Spanish ? "MÍNIMO" : "FLOOR", $"{p.Floor}%", Theme.Gpu);
+        var t1 = new RectangleF(r.X + 12, ty, tw, 46);
+        var t2 = new RectangleF(r.X + 20 + tw, ty, tw, 46);
+        var t3 = new RectangleF(r.X + 28 + 2 * tw, ty, tw, 46);
+        Tile(g, t1, Strings.Spanish ? "OBJETIVO" : "TARGET", $"{p.CpuTarget}°/{p.GpuTarget}°", Theme.Ice);
+        Tile(g, t2, Strings.Spanish ? "MÁX. A" : "MAX AT", $"{p.CpuLimit}°/{p.GpuLimit}°", Theme.Hot);
+        Tile(g, t3, Strings.Spanish ? "MÍNIMO" : "FLOOR", $"{p.Floor}%", Theme.Gpu);
+        Tip(t1, "tip.target");
+        Tip(t2, "tip.maxat");
+        Tip(t3, "tip.floor");
 
         // what she has learned so far, as plain numbers
         var m = _app.Brain.Memory;
         float sx = r.X + 14, sy = r.Y + 204;
+        float s0 = sx;
         sx = Stat(g, sx, sy, Strings.Spanish ? "LECCIONES" : "LESSONS", m.Lessons.ToString());
+        Tip(new RectangleF(s0, sy, sx - s0 - 10, 30), "tip.lessons");
+        s0 = sx;
         sx = Stat(g, sx, sy, Strings.Spanish ? "HORAS" : "HOURS", m.HoursObserved.ToString("0.0"));
-        Stat(g, sx, sy, Strings.Spanish ? "PICO CPU/GPU" : "PEAK CPU/GPU", $"{m.MaxCpuSeen}°/{m.MaxGpuSeen}°");
+        Tip(new RectangleF(s0, sy, sx - s0 - 10, 30), "tip.hours");
+        s0 = sx;
+        sx = Stat(g, sx, sy, Strings.Spanish ? "PICO CPU/GPU" : "PEAK CPU/GPU", $"{m.MaxCpuSeen}°/{m.MaxGpuSeen}°");
+        Tip(new RectangleF(s0, sy, sx - s0 - 10, 30), "tip.peak");
     }
 
     private static float Stat(Graphics g, float x, float y, string label, string value)
@@ -563,7 +637,8 @@ public sealed class MainForm : Form
     }
 
     /// <summary>Row of slanted buttons; the selected one is solid blue.</summary>
-    private void Segmented(Graphics g, RectangleF r, string[] items, int selected, Action<int> pick, Color? selected2 = null)
+    private void Segmented(Graphics g, RectangleF r, string[] items, int selected, Action<int> pick,
+        Color? selected2 = null, string[]? tips = null)
     {
         using var f = Theme.F(8.25f, FontStyle.Bold | FontStyle.Italic);
         var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
@@ -597,6 +672,7 @@ public sealed class MainForm : Form
             g.DrawText(items[i], f, tb, cell, fmt);
             int idx = i;
             _hits.Add((cell, () => pick(idx)));
+            if (tips != null && i < tips.Length) Tip(cell, tips[i]);
         }
     }
 
@@ -627,7 +703,7 @@ public sealed class MainForm : Form
     {
         var r = new RectangleF(628, 402, 304, 110);
         Theme.Card(g, r);
-        Theme.Header(g, Strings.T("ui.curve").ToUpperInvariant(), r.X + 12, r.Y + 12);
+        Tip(Theme.Header(g, Strings.T("ui.curve").ToUpperInvariant(), r.X + 12, r.Y + 12), "tip.curve");
 
         var plot = new RectangleF(r.X + 16, r.Y + 44, r.Width - 32, r.Height - 64);
         using var grid = new Pen(Theme.Line, 1);
@@ -667,6 +743,10 @@ public sealed class MainForm : Form
         Toggle(g, new RectangleF(c2, r.Y + 5, cw, 28), Strings.T("ui.trayTemps"), st.ShowTrayTemps, () => { st.ShowTrayTemps = !st.ShowTrayTemps; Changed(); });
         Toggle(g, new RectangleF(c1, r.Y + 32, cw, 28), Strings.T("ui.bubbles"), st.ChatBubbles, () => { st.ChatBubbles = !st.ChatBubbles; Changed(); });
         Toggle(g, new RectangleF(c1, r.Y + 59, cw * 2, 28), Strings.T("ui.nitroKey"), st.NitroKeyOpensChan, () => { st.NitroKeyOpensChan = !st.NitroKeyOpensChan; Changed(); });
+        Tip(new RectangleF(c1, r.Y + 59, cw * 2, 28), "tip.nitroKey");
+        Tip(new RectangleF(c1, r.Y + 5, cw, 28), "tip.strip");
+        Tip(new RectangleF(c2, r.Y + 32, cw, 28), "tip.startup");
+        Tip(new RectangleF(c2, r.Y + 90, cw - 4, 24), "tip.reset");
         Toggle(g, new RectangleF(c2, r.Y + 32, cw, 28), Strings.T("ui.startup"), _startup, () =>
         {
             // the switch shows what is really registered, even after a half-done change (#17)
@@ -734,6 +814,7 @@ public sealed class MainForm : Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        HideTip();
         if (e.Button != MouseButtons.Left) return;
         var p = Logical(e.Location);
         foreach (var (rect, drag) in _sliders)
@@ -758,6 +839,16 @@ public sealed class MainForm : Form
         var before = HoveredRect(_mouse);
         var after = HoveredRect(p);
         _mouse = p;
+
+        string? tip = null;
+        for (int i = _tips.Count - 1; i >= 0; i--) // later = more specific (an option inside a row)
+            if (_tips[i].Rect.Contains(p)) { tip = _tips[i].Key; break; }
+        if (tip != _tipHover)
+        {
+            HideTip();
+            _tipHover = tip;
+            if (tip != null) _tipTimer.Start();
+        }
         Cursor = after != null ? Cursors.Hand : Cursors.Default;
         if (before != after)
         {
@@ -769,6 +860,7 @@ public sealed class MainForm : Form
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
+        HideTip();
         _mouse = new PointF(-1, -1);
         Invalidate();
     }
@@ -797,7 +889,7 @@ public sealed class MainForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _anim.Dispose();
+        if (disposing) { _anim.Dispose(); _tipTimer.Dispose(); }
         base.Dispose(disposing);
     }
 }
