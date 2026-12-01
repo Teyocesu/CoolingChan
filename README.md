@@ -1,0 +1,117 @@
+<p align="center">
+  <img src="docs/poses.png" alt="Cooling-chan poses" width="820">
+</p>
+
+<h1 align="center">Cooling-chan</h1>
+
+<p align="center">
+  A tiny, smart fan controller and temperature monitor for <b>Acer Nitro / Predator</b> laptops,<br>
+  with an anime assistant who decides how fast your fans should spin and tells you why.
+</p>
+
+---
+
+## What it does
+
+- **Watches your temperatures all the time.** CPU, GPU and system temperature, both fan speeds (RPM) and CPU load, every 2 seconds.
+- **Drives the fans by herself.** Cooling-chan predicts where your temperatures are heading and picks a fan speed before the heat arrives. She jumps to **MAX** when a component nears its throttling limit and slows the fans down gently when things calm down.
+- **Learns your laptop.** Every 30 seconds she grades her own decisions and bends her fan curve, adding air where it ran hot and removing noise where it was not needed. What she learns is saved and improves over days.
+- **Lives next to your clock.** A mini bar above the taskbar shows her face, CPU/GPU temperatures and fan speed. When she makes a decision, a speech bubble pops up. Optional tray icons show the temperatures as numbers.
+- **Stays out of the way.** Around **0.2 % of one CPU core and ~18 MB of private memory** while running in the background.
+
+<p align="center">
+  <img src="docs/screenshot-dashboard.png" alt="Dashboard" width="760"><br>
+  <img src="docs/screenshot-strip-light.png" alt="Taskbar mini bar" width="270">
+  <img src="docs/screenshot-strip-dark.png" alt="Taskbar mini bar on a dark taskbar" width="270">
+</p>
+
+## Moods
+
+| Sleepy | Happy | Focused | Worried | Panic |
+|---|---|---|---|---|
+| Idle and cool, quiet fans | Comfortably below target | Near target or heating up fast | Above target | Throttling zone, fans at MAX |
+
+<p align="center"><img src="docs/moods.png" alt="Cooling-chan moods" width="700"></p>
+
+## Control modes
+
+| Mode | Who decides |
+|---|---|
+| **Cooling-chan** | Her adaptive controller (default) |
+| **Auto** | The laptop firmware, same as NitroSense "Auto" |
+| **Max** | Both fans at full speed |
+| **Manual** | Your own CPU/GPU percentages. If a component hits its limit she still forces MAX as a safety net |
+
+**Personalities** set her goals:
+
+| Personality | Target CPU / GPU | Emergency MAX at | Minimum fan |
+|---|---|---|---|
+| Quiet | 85 °C / 80 °C | 92 °C / 85 °C | 20 % |
+| Balanced | 78 °C / 74 °C | 91 °C / 84 °C | 25 % |
+| Chill | 70 °C / 67 °C | 90 °C / 83 °C | 35 % |
+
+The limits are tuned for a Ryzen 7 7735HS (throttles at 95 °C) and an RTX 4050 Laptop GPU (drops clocks around 87 °C).
+
+## How the brain works
+
+In short, it is an **adaptive predictive fan controller with an online-learned fan curve**. It does not use a neural network, so it costs almost nothing to run. The full write-up, including the alternatives considered, is in [docs/BRAIN.md](docs/BRAIN.md).
+
+## Supported hardware
+
+Cooling-chan talks to the `AcerGamingFunction` WMI class (`root\WMI`), the same interface NitroSense and PredatorSense use. The bit layouts follow the Linux `acer-wmi` driver and were verified on an **Acer Nitro 17 AN17-41** (Ryzen 7 7735HS, RTX 4050).
+
+| Call | Method | Encoding |
+|---|---|---|
+| Read a sensor | `GetGamingSysInfo` | input `0x01 \| sensor << 8`, value in output bits 8–23 (CPU temp `0x01`, CPU fan `0x02`, system temp `0x03`, GPU fan `0x06`, GPU temp `0x0A`) |
+| Fan mode | `SetGamingFanBehavior` | fan bitmap (CPU `bit0`, GPU `bit3`) in bits 0–15, mode byte in bits 16–23 (CPU bits 1:0, GPU bits 7:6; 1 = auto, 2 = max, 3 = custom) |
+| Fan speed | `SetGamingFanSpeed` | fan id (CPU `0x01`, GPU `0x04`) in bits 0–7, percent 0–100 in bits 8–15 |
+
+Other Nitro/Predator models that expose the same class will probably work, but they are untested.
+
+## Install and run
+
+Requirements: Windows 10/11 and the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
+
+```powershell
+git clone https://github.com/Teyocesu/CoolingChan.git
+cd CoolingChan
+dotnet run -c Release --project src/CoolingChan
+```
+
+- The app asks for administrator rights (UAC), because the Acer WMI interface only answers elevated processes.
+- **Start with Windows** (in the settings) registers a scheduled task with highest privileges, so it starts at logon without a UAC prompt, on battery too.
+- `--demo` runs with simulated sensors. It needs no admin rights or Acer hardware and keeps its data separate.
+- `--tray` starts hidden in the tray.
+
+**Close NitroSense** while Cooling-chan is in control. Both apps write to the same interface, and NitroSense may override her settings. She re-applies her settings every 30 seconds and shows a warning while NitroSense is running.
+
+## Safety
+
+- When you exit, crash, or Windows shuts down, the fans go back to **Auto** (firmware control).
+- If the sensors stop answering three times in a row, she switches to **Auto** and tells you.
+- She never picks a fan speed below the personality's minimum. Implausible readings are ignored.
+- The firmware's own thermal protection always stays active underneath.
+
+Use at your own risk: this talks to an undocumented vendor interface.
+
+## Project layout
+
+```
+src/CoolingChan/
+  Hardware/   AcerWmi (WMI calls), CpuLoadMeter, DemoHardware
+  Brain/      CoolingBrain (controller + learning), FanCurve, Personality
+  Core/       AppController (polling loop), Settings, Strings (EN/ES), StartupTask
+  UI/         MainForm (dashboard), TaskbarStrip (mini bar), TrayIcons, ChanRenderer, Theme
+  Assets/     icon and character art
+tests/CoolingChan.Tests/   unit tests for the brain and fan curve
+art/                       original character sheets
+```
+
+```powershell
+dotnet test
+```
+
+## Credits
+
+- Character art for Cooling-chan was provided by the project owner.
+- WMI bit layouts: Linux kernel `acer-wmi` driver and the fan-control patches by Armin Wolf.

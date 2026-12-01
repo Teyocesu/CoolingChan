@@ -1,0 +1,60 @@
+using System.Text.Json;
+using CoolingChan.Brain;
+
+namespace CoolingChan.Core;
+
+public enum ControlMode
+{
+    CoolingChan, // she decides
+    Auto,        // firmware decides
+    Max,
+    Manual,
+}
+
+public sealed class Settings
+{
+    public ControlMode Control { get; set; } = ControlMode.CoolingChan;
+    public Personality Personality { get; set; } = Personality.Balanced;
+    public int ManualCpu { get; set; } = 60;
+    public int ManualGpu { get; set; } = 60;
+    public bool ShowStrip { get; set; } = true;
+    public bool ShowTrayTemps { get; set; } = true;
+    public bool ChatBubbles { get; set; } = true;
+    public int? StripX { get; set; }
+    public int? StripY { get; set; }
+    public string Language { get; set; } = "auto"; // auto | es | en
+    public int PollSeconds { get; set; } = 2;
+
+    // ---- persistence --------------------------------------------------------------
+    public static string Folder { get; } =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CoolingChan");
+
+    /// <summary>Prefix for file names, e.g. "demo-" so demo mode never touches real learned data.</summary>
+    public static string FilePrefix { get; set; } = "";
+
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+
+    public static T Load<T>(string file) where T : new()
+    {
+        try
+        {
+            string path = Path.Combine(Folder, FilePrefix + file);
+            if (File.Exists(path))
+                return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Json) ?? new T();
+        }
+        catch { /* corrupt file: start fresh */ }
+        return new T();
+    }
+
+    public static void Save<T>(string file, T value)
+    {
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            string path = Path.Combine(Folder, FilePrefix + file), tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(value, Json));
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch { /* never crash over a settings write */ }
+    }
+}
