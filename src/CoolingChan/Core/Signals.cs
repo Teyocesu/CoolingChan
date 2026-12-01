@@ -11,8 +11,10 @@ namespace CoolingChan.Core;
 /// </summary>
 public static class Signals
 {
-    public const string Show = @"Local\CoolingChan.Show";
-    public const string Exit = @"Local\CoolingChan.Exit";
+    /// <summary>".Demo" for a --demo instance, so it never answers for the real controller (#5).</summary>
+    public static string Suffix { get; set; } = "";
+    public static string Show => @"Local\CoolingChan.Show" + Suffix;
+    public static string Exit => @"Local\CoolingChan.Exit" + Suffix;
 
     public static EventWaitHandle Create(string name)
     {

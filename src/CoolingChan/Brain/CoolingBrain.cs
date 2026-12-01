@@ -39,6 +39,10 @@ public sealed class CoolingBrain
     private static readonly TimeSpan ChatterGap = TimeSpan.FromSeconds(20);
 
     private readonly Queue<SensorSample> _window = new();
+    // The GPU sensor is optional (it reads 0 while the dGPU is powered down), so its trend uses
+    // only valid readings and restarts when the sensor comes back (#3).
+    private readonly Queue<(DateTime Time, int Temp)> _gpuWindow = new();
+    private bool _gpuPresent;
     private readonly BrainMemory _memory;
     private double _cpuEma, _gpuEma, _loadEma, _loadEmaSlow;
     private double _cpuOut = -1, _gpuOut = -1;
@@ -56,6 +60,8 @@ public sealed class CoolingBrain
     public Mood Mood { get; private set; } = Mood.Happy;
     public double CpuSlope { get; private set; }
     public double GpuSlope { get; private set; }
+    /// <summary>False while the GPU temperature sensor reports nothing (dGPU asleep).</summary>
+    public bool GpuPresent => _gpuPresent;
     public FanCommand LastCommand { get; private set; } = new(FanMode.Auto, 0, 0);
     public BrainMemory Memory => _memory;
 
@@ -88,8 +94,12 @@ public sealed class CoolingBrain
         Decision? decision = null;
 
         // ---- Emergency handling -------------------------------------------------------
-        bool cpuDanger = _cpuEma >= p.CpuLimit || (cpuPred >= p.CpuLimit + 2 && CpuSlope > 10);
-        bool gpuDanger = _gpuEma >= p.GpuLimit || (gpuPred >= p.GpuLimit + 2 && GpuSlope > 10);
+        // A valid reading at the limit triggers MAX in the same tick (#2); the smoothed value and
+        // the trend still catch fast climbs early.
+        bool cpuDanger = s.CpuTemp >= p.CpuLimit || _cpuEma >= p.CpuLimit
+            || (cpuPred >= p.CpuLimit + 2 && CpuSlope > 10);
+        bool gpuDanger = _gpuPresent && (s.GpuTemp >= p.GpuLimit || _gpuEma >= p.GpuLimit
+            || (gpuPred >= p.GpuLimit + 2 && GpuSlope > 10));
         if (!_emergency && (cpuDanger || gpuDanger))
         {
             _emergency = true;
@@ -99,7 +109,8 @@ public sealed class CoolingBrain
         }
         else if (_emergency)
         {
-            bool calm = _cpuEma < p.CpuLimit - 6 && _gpuEma < p.GpuLimit - 6 && CpuSlope <= 0.5 && GpuSlope <= 0.5;
+            bool gpuCalm = !_gpuPresent || (_gpuEma < p.GpuLimit - 6 && s.GpuTemp < p.GpuLimit && GpuSlope <= 0.5);
+            bool calm = _cpuEma < p.CpuLimit - 6 && s.CpuTemp < p.CpuLimit && CpuSlope <= 0.5 && gpuCalm;
             if (!calm) _emergencyCalmSince = DateTime.MaxValue;
             else if (_emergencyCalmSince == DateTime.MaxValue) _emergencyCalmSince = s.Time;
             else if (s.Time - _emergencyCalmSince > TimeSpan.FromSeconds(12))
@@ -119,7 +130,8 @@ public sealed class CoolingBrain
 
         // ---- Normal control -----------------------------------------------------------
         double cpuWant = Want(CurveFor("cpu"), cpuPred, _cpuEma, p.CpuTarget, p.Floor) + loadKick;
-        double gpuWant = Want(CurveFor("gpu"), gpuPred, _gpuEma, p.GpuTarget, p.Floor) + loadKick * 0.5;
+        double gpuWant = (_gpuPresent ? Want(CurveFor("gpu"), gpuPred, _gpuEma, p.GpuTarget, p.Floor) : p.Floor)
+            + loadKick * 0.5;
 
         _cpuOut = Smooth(_cpuOut, cpuWant, CpuSlope, p);
         _gpuOut = Smooth(_gpuOut, gpuWant, GpuSlope, p);
@@ -139,37 +151,59 @@ public sealed class CoolingBrain
     {
         // after sleep/hibernate the old samples say nothing about the current trend
         if (_lastTick != DateTime.MinValue && s.Time - _lastTick > TimeSpan.FromSeconds(30))
+        {
             _window.Clear();
+            _gpuWindow.Clear();
+        }
         if (_window.Count == 0)
         {
-            _cpuEma = s.CpuTemp; _gpuEma = s.GpuTemp; _loadEma = _loadEmaSlow = s.CpuLoad;
+            _cpuEma = s.CpuTemp; _loadEma = _loadEmaSlow = s.CpuLoad;
         }
         _cpuEma += (s.CpuTemp - _cpuEma) * 0.35;
-        _gpuEma += (s.GpuTemp - _gpuEma) * 0.35;
         _loadEma += (s.CpuLoad - _loadEma) * 0.4;
         _loadEmaSlow += (s.CpuLoad - _loadEmaSlow) * 0.05;
 
         _window.Enqueue(s);
         while (_window.Count > SlopeWindow) _window.Dequeue();
-        CpuSlope = Slope(x => x.CpuTemp);
-        GpuSlope = Slope(x => x.GpuTemp);
+        CpuSlope = Slope(_window.Select(x => (x.Time, x.CpuTemp)));
+
+        if (s.GpuTemp > 0)
+        {
+            if (!_gpuPresent || _gpuWindow.Count == 0)
+            {
+                // sensor (re)appeared: start a fresh trend from this reading
+                _gpuWindow.Clear();
+                _gpuEma = s.GpuTemp;
+                _gpuPresent = true;
+            }
+            _gpuEma += (s.GpuTemp - _gpuEma) * 0.35;
+            _gpuWindow.Enqueue((s.Time, s.GpuTemp));
+            while (_gpuWindow.Count > SlopeWindow) _gpuWindow.Dequeue();
+            GpuSlope = Slope(_gpuWindow);
+        }
+        else
+        {
+            _gpuPresent = false; // keep the CPU watched, ignore the missing GPU
+            GpuSlope = 0;
+        }
 
         if (_lastTick != DateTime.MinValue)
             _memory.HoursObserved += Math.Min((s.Time - _lastTick).TotalHours, 0.01);
         _lastTick = s.Time;
         _memory.MaxCpuSeen = Math.Max(_memory.MaxCpuSeen, s.CpuTemp);
-        _memory.MaxGpuSeen = Math.Max(_memory.MaxGpuSeen, s.GpuTemp);
+        if (_gpuPresent) _memory.MaxGpuSeen = Math.Max(_memory.MaxGpuSeen, s.GpuTemp);
     }
 
     /// <summary>Least-squares slope of the window, in °C per minute.</summary>
-    private double Slope(Func<SensorSample, int> f)
+    private static double Slope(IEnumerable<(DateTime Time, int Temp)> samples)
     {
-        if (_window.Count < 4) return 0;
-        var t0 = _window.Peek().Time;
+        var list = samples as ICollection<(DateTime, int)> ?? samples.ToList();
+        if (list.Count < 4) return 0;
+        var t0 = list.First().Item1;
         double n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
-        foreach (var s in _window)
+        foreach (var (time, temp) in list)
         {
-            double x = (s.Time - t0).TotalMinutes, y = f(s);
+            double x = (time - t0).TotalMinutes, y = temp;
             n++; sx += x; sy += y; sxx += x * x; sxy += x * y;
         }
         double d = n * sxx - sx * sx;
@@ -195,7 +229,7 @@ public sealed class CoolingBrain
 
     private Mood PickMood(SensorSample s, Profile p)
     {
-        double cpuGap = _cpuEma - p.CpuTarget, gpuGap = _gpuEma - p.GpuTarget;
+        double cpuGap = _cpuEma - p.CpuTarget, gpuGap = _gpuPresent ? _gpuEma - p.GpuTarget : double.MinValue;
         double gap = Math.Max(cpuGap, gpuGap);
         if (gap > 0) return Mood.Worried;
         if (gap > -6 || Math.Max(CpuSlope, GpuSlope) > 6) return Mood.Focused;
@@ -211,7 +245,8 @@ public sealed class CoolingBrain
 
         Decision? d = null;
         d = LearnFan("cpu", _cpuEma, CpuSlope, p.CpuTarget, _cpuOut, p) ?? d;
-        d = LearnFan("gpu", _gpuEma, GpuSlope, p.GpuTarget, _gpuOut, p) ?? d;
+        if (_gpuPresent && _gpuWindow.Count >= SlopeWindow)
+            d = LearnFan("gpu", _gpuEma, GpuSlope, p.GpuTarget, _gpuOut, p) ?? d;
         return d;
     }
 

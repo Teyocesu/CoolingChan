@@ -47,9 +47,10 @@ This asymmetry is what removes pumping. Heat is dangerous and silence is only ni
 
 ### 5. Emergency
 
-She switches to firmware **MAX** when either of these holds:
+She switches to firmware **MAX** when any of these holds:
 
-- the smoothed temperature reaches the personality's limit (e.g. CPU 91 °C / GPU 84 °C), or
+- a fresh reading reaches the personality's limit (e.g. CPU 91 °C / GPU 84 °C), which triggers MAX in that same tick,
+- the smoothed temperature reaches the limit, or
 - the prediction overshoots the limit by 2 °C while climbing faster than 10 °C/min.
 
 She leaves MAX only after both components have stayed 6 °C under their limits, with no rising trend, for 12 seconds, and then steps down to 90 %, not straight to the curve. In **Manual** mode the same emergency still overrides your sliders.
@@ -90,9 +91,13 @@ Ordinary messages are spaced at least 20 seconds apart.
 
 The chosen design takes the robust pieces of each approach: prediction from MPC, gain scheduling from classic curves, the P term from PID, and online learning, here something like iterative learning control. All of it stays explainable and runs in a few microseconds per tick.
 
+## Missing GPU sensor
+
+While the discrete GPU is powered down its temperature sensor reads nothing (0). Those samples are left out of the GPU trend: the GPU fan sits at the floor, GPU learning pauses and the CPU keeps being watched. When the sensor comes back, the GPU trend restarts from the first valid reading, so a GPU waking up at 50 °C is not mistaken for a jump from 0 °C.
+
 ## Safety rules
 
-- Fans return to firmware **Auto** on exit, crash, Windows shutdown, or three failed sensor reads in a row.
+- Fans return to firmware **Auto** on exit, crash, Windows shutdown, or three failed sensor reads in a row. If the firmware refuses that switch, she keeps retrying on every failed read and reports Auto only once it is accepted.
 - Implausible readings (≤ 0 or > 115 °C) are dropped.
 - Speeds never go below the personality's floor.
 - The fan command is re-applied every 30 s in case another tool overwrote it.

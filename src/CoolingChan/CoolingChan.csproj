@@ -25,6 +25,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="CoolingChan.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="Assets\chan\*.png" LogicalName="CoolingChan.chan.%(Filename).png" />
   </ItemGroup>
 

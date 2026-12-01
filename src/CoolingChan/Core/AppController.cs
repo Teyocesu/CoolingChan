@@ -23,6 +23,7 @@ public sealed class AppController : IDisposable
     private static readonly object SaveLock = new();
     private volatile bool _forceApply;
     private int _historyCount, _historyHead, _errors;
+    private bool _releasedToAuto; // Auto confirmed by the firmware during the current sensor outage
     private FanCommand? _applied;
     private DateTime _lastApply = DateTime.MinValue, _lastSave = DateTime.Now;
     private int _busy;
@@ -43,7 +44,10 @@ public sealed class AppController : IDisposable
     public event Action<SensorSample>? Updated;
     public event Action<Decision>? Decided;
 
-    public AppController(IFanHardware hw, Settings settings)
+    public AppController(IFanHardware hw, Settings settings) : this(hw, settings, startTimer: true) { }
+
+    /// <summary>startTimer: false lets tests drive ticks by hand.</summary>
+    internal AppController(IFanHardware hw, Settings settings, bool startTimer)
     {
         _hw = hw;
         _ui = SynchronizationContext.Current as WindowsFormsSynchronizationContext
@@ -58,7 +62,8 @@ public sealed class AppController : IDisposable
             PerfMode = _hw.GetPerfMode();
         }
         catch { /* profile control is optional */ }
-        _timer = new System.Threading.Timer(_ => Tick(), null, 300, settings.PollSeconds * 1000);
+        _timer = new System.Threading.Timer(_ => Tick(), null,
+            startTimer ? 300 : Timeout.Infinite, startTimer ? settings.PollSeconds * 1000 : Timeout.Infinite);
     }
 
     public SensorSample[] History()
@@ -144,6 +149,8 @@ public sealed class AppController : IDisposable
     public void Greet() =>
         Publish(new Decision(DateTime.Now, Mood.Happy, "d.hello", Array.Empty<object>(), Current, true));
 
+    internal void TickForTest() => Tick();
+
     private void Tick()
     {
         if (Interlocked.Exchange(ref _busy, 1) == 1) return;
@@ -155,10 +162,12 @@ public sealed class AppController : IDisposable
                 s = _hw.Read();
                 if (s.CpuTemp <= 0 || s.CpuTemp > 115 || s.GpuTemp > 115) throw new IOException("implausible reading");
                 _errors = 0;
+                _releasedToAuto = false;
             }
             catch
             {
-                if (++_errors == 3) Fallback();
+                // from the 3rd consecutive failure on, keep trying until the firmware takes over (#1)
+                if (++_errors >= 3 && !_releasedToAuto) Fallback();
                 return;
             }
 
@@ -244,9 +253,16 @@ public sealed class AppController : IDisposable
         catch { /* try again next tick */ }
     }
 
+    /// <summary>
+    /// Hands the fans to the firmware while the sensors are down. Auto is recorded only once the
+    /// firmware accepted it; until then the last confirmed command stays and the next failed
+    /// tick tries again (#1).
+    /// </summary>
     private void Fallback()
     {
-        try { _hw.SetMode(FanMode.Auto); } catch { }
+        try { _hw.SetMode(FanMode.Auto); }
+        catch { return; }
+        _releasedToAuto = true;
         var auto = new FanCommand(FanMode.Auto, 0, 0);
         lock (_applyLock) _applied = auto;
         Publish(new Decision(DateTime.Now, Mood.Worried, "d.error", Array.Empty<object>(), auto, true));

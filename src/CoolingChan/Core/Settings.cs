@@ -30,7 +30,7 @@ public sealed class Settings
     public int PollSeconds { get; set; } = 2;
 
     // ---- persistence --------------------------------------------------------------
-    public static string Folder { get; } =
+    public static string Folder { get; internal set; } =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "CoolingChan");
 
     /// <summary>Prefix for file names, e.g. "demo-" so demo mode never touches real learned data.</summary>

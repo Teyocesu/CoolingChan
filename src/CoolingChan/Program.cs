@@ -25,6 +25,9 @@ internal static class Program
             return StartupTask.Set(true) ? 0 : 2;
         }
 
+        // a --demo instance gets its own show/exit events, like its own mutex (#5)
+        if (demo) Signals.Suffix = ".Demo";
+
         // clean shutdown of a running instance (used by updates): fans go back to Auto
         if (args.Contains("--exit")) return Signals.Send(Signals.Exit) ? 0 : 1;
 
@@ -61,6 +64,9 @@ internal static class Program
                 var answer = MessageBox.Show(Strings.T("err.body", error ?? "?"), Strings.T("err.title"),
                     MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 if (answer != DialogResult.Yes) return 1;
+                // simulated sensors must never learn into the real files (#4)
+                Settings.FilePrefix = "demo-";
+                settings = Settings.Load<Settings>("settings.json");
             }
         }
         hw ??= new DemoHardware();
