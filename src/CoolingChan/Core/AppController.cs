@@ -31,6 +31,11 @@ public sealed class AppController : IDisposable
     public List<Decision> Log { get; } = new();
     public bool NitroSenseRunning { get; private set; }
 
+    /// <summary>Profile the firmware currently reports (null until read / unsupported).</summary>
+    public PerfMode? PerfMode { get; private set; }
+    public IReadOnlyList<PerfMode> PerfModes => _hw.SupportedModes;
+    private int _perfPoll;
+
     public event Action<SensorSample>? Updated;
     public event Action<Decision>? Decided;
 
@@ -42,6 +47,13 @@ public sealed class AppController : IDisposable
         Settings = settings;
         Brain = new CoolingBrain(Settings.Load<BrainMemory>("brain.json")) { Personality = settings.Personality };
         NitroSenseRunning = Process.GetProcessesByName("NitroSense").Length > 0;
+        // restore the user's laptop profile so NitroSense isn't needed after boot
+        try
+        {
+            if (settings.PerfMode is { } wanted && _hw.SupportedModes.Contains(wanted)) _hw.SetPerfMode(wanted);
+            PerfMode = _hw.GetPerfMode();
+        }
+        catch { /* profile control is optional */ }
         _timer = new System.Threading.Timer(_ => Tick(), null, 300, settings.PollSeconds * 1000);
     }
 
@@ -78,6 +90,19 @@ public sealed class AppController : IDisposable
         Settings.Personality = p;
         lock (_brainLock) { Brain.Personality = p; Brain.Reset(); }
         SaveAll();
+    }
+
+    public void SetPerfMode(PerfMode mode)
+    {
+        try
+        {
+            _hw.SetPerfMode(mode);
+            PerfMode = _hw.GetPerfMode() ?? mode;
+            Settings.PerfMode = PerfMode;
+            Publish(new Decision(DateTime.Now, Mood.Happy, "d.perf", new object[] { Strings.PerfName(PerfMode.Value) }, Current, true));
+            SaveAll();
+        }
+        catch { /* firmware refused; keep the old value */ }
     }
 
     public void SetManual(int cpu, int gpu)
@@ -137,6 +162,21 @@ public sealed class AppController : IDisposable
 
             bool manualOverride = Settings.Control == ControlMode.Manual && decision?.Mood == Mood.Panic;
             if (decision != null && (Settings.Control == ControlMode.CoolingChan || manualOverride)) Publish(decision);
+
+            if (++_perfPoll % 5 == 0)
+            {
+                try
+                {
+                    var now = _hw.GetPerfMode();
+                    if (now != null && PerfMode != null && now != PerfMode)
+                    {
+                        Settings.PerfMode = now; // changed outside (mode key / NitroSense): follow it
+                        Publish(new Decision(DateTime.Now, Mood.Focused, "d.perfExternal", new object[] { Strings.PerfName(now.Value) }, Current, false));
+                    }
+                    PerfMode = now ?? PerfMode;
+                }
+                catch { }
+            }
             _ui.Post(_ => Updated?.Invoke(s), null);
 
             if (DateTime.Now - _lastSave > TimeSpan.FromMinutes(5))

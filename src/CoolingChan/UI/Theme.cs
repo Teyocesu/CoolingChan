@@ -98,12 +98,12 @@ public static class Theme
     public static void Header(Graphics g, string text, float x, float y)
     {
         using var f = F(8f, FontStyle.Bold | FontStyle.Italic);
-        var size = g.MeasureString(text, f);
+        var size = g.MeasureText(text, f);
         var r = new RectangleF(x, y, size.Width + 18, 19);
         using (var p = Slant(r, 6)) using (var b = new SolidBrush(Text)) g.FillPath(b, p);
         using (var p = Slant(new RectangleF(r.Right + 2, y, 9, 19), 6)) using (var b = new SolidBrush(Yellow)) g.FillPath(b, p);
         using var tb = new SolidBrush(Color.White);
-        g.DrawString(text, f, tb, x + 9, y + 1.5f);
+        g.DrawText(text, f, tb, x + 9, y + 1.5f);
     }
 
     /// <summary>Soft radial light (halo backdrops).</summary>
@@ -118,7 +118,7 @@ public static class Theme
     /// <summary>Small rounded label; returns its right edge.</summary>
     public static float Chip(Graphics g, string text, Font f, float x, float y, Color c, float maxWidth = 1000, bool solid = false)
     {
-        var size = g.MeasureString(text, f);
+        var size = g.MeasureText(text, f);
         float w = Math.Min(size.Width + 14, maxWidth);
         var r = new RectangleF(x, y, w, size.Height + 4);
         using (var p = Slant(r, 5))
@@ -127,7 +127,7 @@ public static class Theme
             g.FillPath(b, p);
         }
         using var tb = new SolidBrush(solid ? Color.White : c);
-        g.DrawString(text, f, tb, new RectangleF(r.X + 7, r.Y + 2, r.Width - 10, r.Height),
+        g.DrawText(text, f, tb, new RectangleF(r.X + 7, r.Y + 2, r.Width - 10, r.Height),
             new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap });
         return r.Right;
     }

@@ -4,10 +4,7 @@
 
 <h1 align="center">Cooling-chan</h1>
 
-<p align="center">
-  A tiny, smart fan controller and temperature monitor for <b>Acer Nitro / Predator</b> laptops,<br>
-  with an anime assistant who decides how fast your fans should spin and tells you why.
-</p>
+<p align="center">Adaptive fan controller and temperature monitor for Acer Nitro / Predator laptops.</p>
 
 ---
 
@@ -42,6 +39,8 @@
 | **Max** | Both fans at full speed |
 | **Manual** | Your own CPU/GPU percentages. If a component hits its limit she still forces MAX as a safety net |
 
+**Laptop mode**: Eco, Quiet, Balanced, Performance and Turbo, the same firmware profiles NitroSense offers. Your choice is applied at startup, so NitroSense is not needed. Changes made with the keyboard mode key or in NitroSense are detected and followed.
+
 **Personalities** set her goals:
 
 | Personality | Target CPU / GPU | Emergency MAX at | Minimum fan |
@@ -65,6 +64,7 @@ Cooling-chan talks to the `AcerGamingFunction` WMI class (`root\WMI`), the same 
 | Read a sensor | `GetGamingSysInfo` | input `0x01 \| sensor << 8`, value in output bits 8–23 (CPU temp `0x01`, CPU fan `0x02`, system temp `0x03`, GPU fan `0x06`, GPU temp `0x0A`) |
 | Fan mode | `SetGamingFanBehavior` | fan bitmap (CPU `bit0`, GPU `bit3`) in bits 0–15, mode byte in bits 16–23 (CPU bits 1:0, GPU bits 7:6; 1 = auto, 2 = max, 3 = custom) |
 | Fan speed | `SetGamingFanSpeed` | fan id (CPU `0x01`, GPU `0x04`) in bits 0–7, percent 0–100 in bits 8–15 |
+| Laptop mode | `Get/SetGamingMiscSetting` | setting `0x0B` in bits 0–7, value in bits 8–15 (quiet `0x00`, balanced `0x01`, performance `0x04`, turbo `0x05`, eco `0x06`); setting `0x0A` returns the supported-mode bitmap |
 
 Other Nitro/Predator models that expose the same class will probably work, but they are untested.
 

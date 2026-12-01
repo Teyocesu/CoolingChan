@@ -26,7 +26,14 @@ public sealed class AcerWmi : IFanHardware
     private const ulong FanIdCpu = 0x01;
     private const ulong FanIdGpu = 0x04;
 
+    // Get/SetGamingMiscSetting (methods 23/22): setting index in bits 0-7, value in bits 8-15.
+    private const uint MiscSupportedProfiles = 0x0A; // bitmap of PerfMode values (flagged unreliable on some models)
+    private const uint MiscPlatformProfile = 0x0B;
+
+    private static readonly PerfMode[] UiOrder = { PerfMode.Eco, PerfMode.Quiet, PerfMode.Balanced, PerfMode.Performance, PerfMode.Turbo };
+
     private readonly ManagementObject _obj;
+    private IReadOnlyList<PerfMode>? _supported;
     private readonly CpuLoadMeter _cpuLoad = new();
 
     public string Name => "Acer WMI";
@@ -78,6 +85,35 @@ public sealed class AcerWmi : IFanHardware
         Invoke("SetGamingFanSpeed", FanIdGpu | ((ulong)Math.Clamp(gpuPercent, 0, 100) << 8));
     }
 
+    public IReadOnlyList<PerfMode> SupportedModes => _supported ??= DetectModes();
+
+    private IReadOnlyList<PerfMode> DetectModes()
+    {
+        try
+        {
+            ulong r = Invoke("GetGamingMiscSetting", MiscSupportedProfiles, asUInt32: true);
+            uint bits = (uint)((r >> 8) & 0xFF);
+            if ((r & 0xFF) == 0 && bits != 0)
+                return UiOrder.Where(m => (bits & (1u << (int)m)) != 0).ToArray();
+        }
+        catch { }
+        return new[] { PerfMode.Quiet, PerfMode.Balanced, PerfMode.Performance, PerfMode.Turbo };
+    }
+
+    public PerfMode? GetPerfMode()
+    {
+        ulong r = Invoke("GetGamingMiscSetting", MiscPlatformProfile, asUInt32: true);
+        if ((r & 0xFF) != 0) return null;
+        int v = (int)((r >> 8) & 0xFF);
+        return Enum.IsDefined(typeof(PerfMode), v) ? (PerfMode)v : null;
+    }
+
+    public void SetPerfMode(PerfMode mode)
+    {
+        ulong r = Invoke("SetGamingMiscSetting", MiscPlatformProfile | ((ulong)mode << 8));
+        if ((r & 0xFF) != 0) throw new IOException($"SetGamingMiscSetting returned status {r & 0xFF}");
+    }
+
     private int ReadSensor(int sensor)
     {
         ulong r = Invoke("GetGamingSysInfo", CmdSensorReading | ((uint)sensor << 8), asUInt32: true);
@@ -87,10 +123,13 @@ public sealed class AcerWmi : IFanHardware
 
     private ulong Invoke(string method, ulong input, bool asUInt32 = false)
     {
-        using var inParams = _obj.GetMethodParameters(method);
-        inParams["gmInput"] = asUInt32 ? (uint)input : input;
-        using var outParams = _obj.InvokeMethod(method, inParams, null);
-        return Convert.ToUInt64(outParams["gmOutput"]);
+        lock (_obj) // polling thread and UI (mode buttons) may call at the same time
+        {
+            using var inParams = _obj.GetMethodParameters(method);
+            inParams["gmInput"] = asUInt32 ? (uint)input : input;
+            using var outParams = _obj.InvokeMethod(method, inParams, null);
+            return Convert.ToUInt64(outParams["gmOutput"]);
+        }
     }
 
     public void Dispose() => _obj.Dispose();

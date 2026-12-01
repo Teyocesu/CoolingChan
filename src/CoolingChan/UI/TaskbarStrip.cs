@@ -124,13 +124,37 @@ public sealed class TaskbarStrip : Form
             g.Clear(Color.Transparent);
             Theme.Smooth(g);
             g.ScaleTransform(Dpi, Dpi);
-            DrawStrip(g);
+            var textAreas = DrawStrip(g, crispText: false);
+
+            // ClearType needs an opaque background, so text is drawn on an opaque copy and
+            // pasted back only inside the white bar/bubble interiors (which are opaque anyway)
+            using var flat = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+            using (var gf = Graphics.FromImage(flat))
+            {
+                gf.Clear(Color.White);
+                gf.DrawImageUnscaled(bmp, 0, 0);
+                Theme.Smooth(gf);
+                gf.ScaleTransform(Dpi, Dpi);
+                DrawStrip(gf, crispText: true, textOnly: true);
+            }
+            g.ResetTransform();
+            g.CompositingMode = CompositingMode.SourceCopy;
+            foreach (var r in textAreas)
+            {
+                var dev = Rectangle.Round(new RectangleF(r.X * Dpi, r.Y * Dpi, r.Width * Dpi, r.Height * Dpi));
+                g.DrawImage(flat, dev, dev, GraphicsUnit.Pixel);
+            }
         }
         Push(bmp);
     }
 
-    private void DrawStrip(Graphics g)
+    /// <summary>
+    /// Draws the strip. Returns the opaque interior areas where text lives.
+    /// crispText: draw text with GDI/ClearType (opaque targets only); textOnly: skip shapes.
+    /// </summary>
+    private List<RectangleF> DrawStrip(Graphics g, bool crispText = true, bool textOnly = false)
     {
+        var areas = new List<RectangleF>();
         var s = _app.Latest;
         var mood = Mood();
         var bar = new RectangleF(Pad, Pad + BubbleH, BarW, BarH);
@@ -140,6 +164,9 @@ public sealed class TaskbarStrip : Form
         {
             float pop = (float)Math.Min(1, (DateTime.Now - _bubbleStart).TotalMilliseconds / 160);
             var br = new RectangleF(Pad + 2, Pad + 4 + (1 - pop) * 6, BarW - 4, BubbleH - 14);
+            var textRect = new RectangleF(br.X + 10, br.Y + 2, br.Width - 16, br.Height - 2);
+            bool opaque = pop >= 1;
+            if (!textOnly) {
             Theme.Shadow(g, br, 10, 18);
             using var path = Theme.Round(br, 10);
             using (var fill = new SolidBrush(Color.FromArgb((int)(255 * pop), 255, 255, 255))) g.FillPath(fill, path);
@@ -152,13 +179,18 @@ public sealed class TaskbarStrip : Form
                 g.DrawLine(tp, tail[0].X, tail[0].Y, tail[2].X, tail[2].Y);
                 g.DrawLine(tp, tail[1].X, tail[1].Y, tail[2].X, tail[2].Y);
             }
+            }
             using var f = Theme.F(8.25f, FontStyle.Bold);
             using var tb = new SolidBrush(Color.FromArgb((int)(255 * pop), Theme.Text));
-            g.DrawString(Strings.T(_bubble.Key, _bubble.Args), f, tb, new RectangleF(br.X + 10, br.Y + 2, br.Width - 16, br.Height - 2),
-                new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisWord });
+            var fmt = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisWord };
+            string msg = Strings.T(_bubble.Key, _bubble.Args);
+            if (crispText && opaque) g.DrawText(msg, f, tb, textRect, fmt);
+            else if (!crispText && !opaque) g.DrawString(msg, f, tb, textRect, fmt); // fading in: soft text is fine
+            if (opaque) areas.Add(RectangleF.Inflate(textRect, 2, 0));
         }
 
         // ---- bar ---------------------------------------------------------------------
+        if (!textOnly) {
         Theme.Shadow(g, bar, bar.Height / 2, 22);
         using (var path = Theme.Round(bar, bar.Height / 2))
         {
@@ -173,6 +205,12 @@ public sealed class TaskbarStrip : Form
             g.FillPath(ab, acc);
         float shake = mood == Brain.Mood.Panic ? MathF.Sin(_t * 40) * 1.2f : 0;
         ChanRenderer.Draw(g, new RectangleF(bar.X + 2 + shake, bar.Y - 16, 54, 54), mood, 0, _t);
+        using (var tick = Theme.Slant(new RectangleF(bar.Right - 22, bar.Y + 12, 7, bar.Height - 24), 3))
+        using (var yb = new SolidBrush(Theme.Yellow))
+            g.FillPath(yb, tick);
+        }
+        areas.Add(new RectangleF(bar.X + 58, bar.Y + 3, bar.Width - 84, bar.Height - 6));
+        if (!crispText) return areas;
 
         float x = bar.X + 62;
         x = Reading(g, x, bar.Y, "CPU", s.CpuTemp == 0 ? "--" : $"{s.CpuTemp}°", s.CpuTemp == 0 ? Theme.Muted : Theme.TempColor(s.CpuTemp));
@@ -186,11 +224,7 @@ public sealed class TaskbarStrip : Form
             _ => "AUTO",
         };
         x = Reading(g, x, bar.Y, "FAN", fan, cmd.Mode == FanMode.Max ? Theme.Hot : Theme.IceDeep);
-
-        // yellow end tick
-        using (var tick = Theme.Slant(new RectangleF(bar.Right - 22, bar.Y + 12, 7, bar.Height - 24), 3))
-        using (var yb = new SolidBrush(Theme.Yellow))
-            g.FillPath(yb, tick);
+        return areas;
     }
 
     private static float Reading(Graphics g, float x, float top, string label, string value, Color c)
@@ -199,8 +233,8 @@ public sealed class TaskbarStrip : Form
         using var muted = new SolidBrush(Theme.Muted);
         using var val = Theme.F(12f, FontStyle.Bold | FontStyle.Italic);
         using var vb = new SolidBrush(c);
-        g.DrawString(label, small, muted, x, top + 4);
-        g.DrawString(value, val, vb, x - 3, top + 14);
+        g.DrawText(label, small, muted, x, top + 5);
+        g.DrawText(value, val, vb, x - 2, top + 15);
         return x + 54;
     }
 

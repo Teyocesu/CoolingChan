@@ -22,8 +22,18 @@ public static class Strings
         return args.Length == 0 ? s : string.Format(s, args);
     }
 
+    public static string PerfName(CoolingChan.Hardware.PerfMode m) => T("perf." + m.ToString().ToLowerInvariant());
+
     private static readonly Dictionary<string, (string En, string Es)> Table = new()
     {
+        ["ui.perf"] = ("Laptop mode", "Modo del portátil"),
+        ["perf.eco"] = ("Eco", "Eco"),
+        ["perf.quiet"] = ("Quiet", "Silencioso"),
+        ["perf.balanced"] = ("Balanced", "Equilibrado"),
+        ["perf.performance"] = ("Performance", "Rendimiento"),
+        ["perf.turbo"] = ("Turbo", "Turbo"),
+        ["d.perf"] = ("{0} mode on.", "Modo {0} activado."),
+        ["d.perfExternal"] = ("The laptop switched to {0} mode.", "El portátil cambió a modo {0}."),
         // ---- UI ------------------------------------------------------------------
         ["app.title"] = ("Cooling-chan", "Cooling-chan"),
         ["ui.cpu"] = ("CPU", "CPU"),

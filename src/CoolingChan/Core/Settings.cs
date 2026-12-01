@@ -15,6 +15,8 @@ public sealed class Settings
 {
     public ControlMode Control { get; set; } = ControlMode.CoolingChan;
     public Personality Personality { get; set; } = Personality.Balanced;
+    /// <summary>Laptop profile to apply at start; null = leave whatever the firmware has.</summary>
+    public CoolingChan.Hardware.PerfMode? PerfMode { get; set; }
     public int ManualCpu { get; set; } = 60;
     public int ManualGpu { get; set; } = 60;
     public bool ShowStrip { get; set; } = true;

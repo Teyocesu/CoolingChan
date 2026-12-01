@@ -20,6 +20,16 @@ public enum FanMode
     Custom = 3, // fixed percentages set through SetFanSpeed
 }
 
+/// <summary>Firmware thermal/power profile (the NitroSense modes). Values are the WMI codes.</summary>
+public enum PerfMode
+{
+    Quiet = 0x00,
+    Balanced = 0x01,
+    Performance = 0x04,
+    Turbo = 0x05,
+    Eco = 0x06,
+}
+
 /// <summary>Abstraction over the hardware so the UI can run in demo mode.</summary>
 public interface IFanHardware : IDisposable
 {
@@ -27,4 +37,9 @@ public interface IFanHardware : IDisposable
     SensorSample Read();
     void SetMode(FanMode mode);
     void SetSpeed(int cpuPercent, int gpuPercent);
+
+    /// <summary>Profiles the firmware reports as available, in UI order.</summary>
+    IReadOnlyList<PerfMode> SupportedModes { get; }
+    PerfMode? GetPerfMode();
+    void SetPerfMode(PerfMode mode);
 }

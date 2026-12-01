@@ -127,6 +127,7 @@ public sealed class MainForm : Form
         DrawChanCard(g, mood);
         DrawCards(g, s);
         DrawChart(g);
+        DrawPerfModes(g);
         DrawControls(g);
         DrawCurve(g);
         DrawToggles(g);
@@ -138,12 +139,11 @@ public sealed class MainForm : Form
         ChanRenderer.Draw(g, new RectangleF(14, 8, 38, 38), Mood.Happy);
         using var title = Theme.F(15, FontStyle.Bold | FontStyle.Italic);
         using var tb = new SolidBrush(Theme.Text);
-        g.DrawString("COOLING-CHAN", title, tb, 54, 11);
-        float x = 54 + g.MeasureString("COOLING-CHAN", title).Width + 4;
+        g.DrawText("COOLING-CHAN", title, tb, 54, 11);
+        float x = 54 + g.MeasureText("COOLING-CHAN", title).Width + 4;
 
         using var chipF = Theme.F(7.5f, FontStyle.Bold | FontStyle.Italic);
-        x = Theme.Chip(g, _app.IsDemo ? Strings.T("ui.demo") : "ACER NITRO · WMI", chipF, x, 19,
-            _app.IsDemo ? Theme.Warn : Theme.Ice, solid: true) + 6;
+        if (_app.IsDemo) x = Theme.Chip(g, Strings.T("ui.demo"), chipF, x, 19, Theme.Warn, solid: true) + 6;
         if (_app.NitroSenseRunning)
             Theme.Chip(g, "! " + Strings.T("ui.nitroWarn"), chipF, x, 19, Theme.Warn, maxWidth: W - 110 - x);
 
@@ -180,7 +180,7 @@ public sealed class MainForm : Form
         using (var p = Theme.Slant(plate, 10)) using (var b = new SolidBrush(Theme.Text)) g.FillPath(b, p);
         using (var p = Theme.Slant(new RectangleF(plate.Right + 3, plate.Y, 12, 30), 10)) using (var b = new SolidBrush(Theme.Yellow)) g.FillPath(b, p);
         using var wb = new SolidBrush(Color.White);
-        g.DrawString("Cooling-chan", nf, wb, plate.X + 16, plate.Y + 4);
+        g.DrawText("Cooling-chan", nf, wb, plate.X + 16, plate.Y + 4);
         using var cf = Theme.F(7.5f, FontStyle.Bold | FontStyle.Italic);
         Theme.Chip(g, MoodName(mood).ToUpperInvariant(), cf, 212, 346, MoodColor(mood), solid: true);
 
@@ -188,7 +188,6 @@ public sealed class MainForm : Form
         Theme.Header(g, "CHAT", 28, 384);
         using var tf = Theme.F(7, FontStyle.Italic);
         using var mb = new SolidBrush(Theme.Muted);
-        g.DrawString(Strings.T("ui.log"), tf, mb, 90, 387);
         using (var sep = new Pen(Theme.Line, 1)) g.DrawLine(sep, 28, 411, card.Right - 12, 411);
 
         using var bf = Theme.F(8.25f);
@@ -199,7 +198,7 @@ public sealed class MainForm : Form
         foreach (var d in msgs)
         {
             string text = Strings.T(d.Key, d.Args);
-            var size = g.MeasureString(text, bf, 176);
+            var size = g.MeasureText(text, bf, 176);
             float h = Math.Max(30, size.Height + 12);
             if (used + h > room) break;
             placed.Add((d, new RectangleF(64, 0, Math.Min(size.Width + 22, 196), h), text));
@@ -237,9 +236,9 @@ public sealed class MainForm : Form
                 else { using var b = new SolidBrush(Theme.PanelHi); g.FillPath(b, p); }
             }
             using (var textBrush = new SolidBrush(newest ? Color.White : Theme.Text))
-                g.DrawString(text, bf, textBrush, new RectangleF(bubble.X + 11, bubble.Y + 6, bubble.Width - 16, bubble.Height - 8));
+                g.DrawText(text, bf, textBrush, new RectangleF(bubble.X + 11, bubble.Y + 6, bubble.Width - 16, bubble.Height - 8));
             var ts = d.Time.ToString("HH:mm");
-            g.DrawString(ts, tf, mb, Math.Min(bubble.Right + 4, card.Right - 32), bubble.Bottom - 13);
+            g.DrawText(ts, tf, mb, Math.Min(bubble.Right + 4, card.Right - 32), bubble.Bottom - 13);
         }
     }
 
@@ -314,7 +313,7 @@ public sealed class MainForm : Form
         using (var p = Theme.Slant(new RectangleF(r.X, r.Y + 13, 6, 15), 3)) using (var b = new SolidBrush(accent)) g.FillPath(b, p);
         using var f = Theme.F(8.5f, FontStyle.Bold | FontStyle.Italic);
         using var tb = new SolidBrush(Theme.Text);
-        g.DrawString(label.ToUpperInvariant(), f, tb, r.X + 12, r.Y + 11);
+        g.DrawText(label.ToUpperInvariant(), f, tb, r.X + 12, r.Y + 11);
     }
 
     private void GaugeCard(Graphics g, RectangleF r, string label, int temp, string sub, Color accent)
@@ -334,10 +333,10 @@ public sealed class MainForm : Form
 
         using var vf = Theme.F(26, FontStyle.Bold | FontStyle.Italic);
         using var vb = new SolidBrush(temp > 0 ? Theme.TempColor(temp) : Theme.Muted);
-        g.DrawString(temp > 0 ? $"{temp}°" : "--", vf, vb, r.X + 6, r.Y + 36);
+        g.DrawText(temp > 0 ? $"{temp}°" : "--", vf, vb, r.X + 6, r.Y + 36);
         using var sf = Theme.F(7.5f, FontStyle.Bold);
         using var mb = new SolidBrush(Theme.Muted);
-        g.DrawString(sub, sf, mb, r.X + 12, r.Y + 92);
+        g.DrawText(sub, sf, mb, r.X + 12, r.Y + 92);
     }
 
     private void ValueCard(Graphics g, RectangleF r, string label, string value, Color c, string foot, float bar)
@@ -346,7 +345,7 @@ public sealed class MainForm : Form
         CardLabel(g, r, label, c);
         using var vf = Theme.F(24, FontStyle.Bold | FontStyle.Italic);
         using var vb = new SolidBrush(c);
-        g.DrawString(value, vf, vb, r.X + 7, r.Y + 34);
+        g.DrawText(value, vf, vb, r.X + 7, r.Y + 34);
 
         if (bar >= 0)
         {
@@ -363,13 +362,13 @@ public sealed class MainForm : Form
         }
         using var sf = Theme.F(7.5f, FontStyle.Bold);
         using var mb = new SolidBrush(Theme.Muted);
-        g.DrawString(foot, sf, mb, r.X + 12, r.Y + 92);
+        g.DrawText(foot, sf, mb, r.X + 12, r.Y + 92);
     }
 
     // ---- history chart --------------------------------------------------------------
     private void DrawChart(Graphics g)
     {
-        var r = new RectangleF(312, 192, 620, 172);
+        var r = new RectangleF(312, 192, 620, 140);
         Theme.Card(g, r);
         Theme.Header(g, Strings.T("ui.history").ToUpperInvariant(), r.X + 12, r.Y + 12);
 
@@ -381,7 +380,7 @@ public sealed class MainForm : Form
             using var b = new SolidBrush(c);
             using var p = Theme.Slant(new RectangleF(lx, r.Y + 17, 14, 7), 3);
             g.FillPath(b, p);
-            g.DrawString(name, lf, mb, lx + 17, r.Y + 13);
+            g.DrawText(name, lf, mb, lx + 17, r.Y + 13);
             lx += 60;
         }
 
@@ -392,7 +391,7 @@ public sealed class MainForm : Form
         {
             float y = plot.Bottom - (t - 30) / 70f * plot.Height;
             g.DrawLine(grid, plot.X, y, plot.Right, y);
-            g.DrawString($"{t}°", axf, mb, r.X + 12, y - 7);
+            g.DrawText($"{t}°", axf, mb, r.X + 12, y - 7);
         }
 
         var p0 = _app.Brain.Profile;
@@ -401,7 +400,7 @@ public sealed class MainForm : Form
             g.DrawLine(tp, plot.X, YT(p0.CpuTarget), plot.Right, YT(p0.CpuTarget));
         using (var tf = Theme.F(6.75f, FontStyle.Bold | FontStyle.Italic))
         using (var tb = new SolidBrush(Theme.Warn))
-            g.DrawString(Strings.Spanish ? "OBJETIVO" : "TARGET", tf, tb, plot.X + 4, YT(p0.CpuTarget) - 13);
+            g.DrawText(Strings.Spanish ? "OBJETIVO" : "TARGET", tf, tb, plot.X + 4, YT(p0.CpuTarget) - 13);
 
         var hist = _app.History();
         if (hist.Length < 2) return;
@@ -446,42 +445,76 @@ public sealed class MainForm : Form
         g.DrawCurve(pen, pts, 0.35f);
     }
 
+    // ---- laptop mode (firmware profile) -----------------------------------------------
+    private void DrawPerfModes(Graphics g)
+    {
+        var r = new RectangleF(312, 344, 620, 46);
+        Theme.Card(g, r);
+        Theme.Header(g, Strings.T("ui.perf").ToUpperInvariant(), r.X + 12, r.Y + 13);
+
+        var modes = _app.PerfModes;
+        var current = _app.PerfMode;
+        int sel = current is { } c ? IndexOf(modes, c) : -1;
+        Segmented(g, new RectangleF(r.X + 188, r.Y + 8, r.Width - 200, 30),
+            modes.Select(Strings.PerfName).ToArray(), sel,
+            i => { _app.SetPerfMode(modes[i]); Invalidate(); },
+            selected2: current == PerfMode.Turbo ? Theme.Hot : current == PerfMode.Eco ? Color.FromArgb(34, 180, 120) : null);
+    }
+
+    private static int IndexOf(IReadOnlyList<PerfMode> list, PerfMode m)
+    {
+        for (int i = 0; i < list.Count; i++) if (list[i] == m) return i;
+        return -1;
+    }
+
     // ---- controls -------------------------------------------------------------------
     private void DrawControls(Graphics g)
     {
-        var r = new RectangleF(312, 376, 304, 268);
+        var r = new RectangleF(312, 402, 304, 242);
         Theme.Card(g, r);
 
         Theme.Header(g, Strings.T("ui.control").ToUpperInvariant(), r.X + 12, r.Y + 12);
-        Segmented(g, new RectangleF(r.X + 12, r.Y + 40, r.Width - 24, 32),
+        Segmented(g, new RectangleF(r.X + 12, r.Y + 38, r.Width - 24, 30),
             new[] { "ui.ctl.chan", "ui.ctl.auto", "ui.ctl.max", "ui.ctl.manual" }.Select(k => Strings.T(k)).ToArray(),
             (int)_app.Settings.Control, i => { _app.SetControl((ControlMode)i); Invalidate(); });
 
-        Theme.Header(g, Strings.T("ui.personality").ToUpperInvariant(), r.X + 12, r.Y + 86);
-        Segmented(g, new RectangleF(r.X + 12, r.Y + 114, r.Width - 24, 32),
+        Theme.Header(g, Strings.T("ui.personality").ToUpperInvariant(), r.X + 12, r.Y + 80);
+        Segmented(g, new RectangleF(r.X + 12, r.Y + 106, r.Width - 24, 30),
             new[] { "ui.p.silent", "ui.p.balanced", "ui.p.chill" }.Select(k => Strings.T(k)).ToArray(),
             (int)_app.Settings.Personality, i => { _app.SetPersonality((Personality)i); Invalidate(); });
 
         if (_app.Settings.Control == ControlMode.Manual)
         {
-            Slider(g, new RectangleF(r.X + 14, r.Y + 162, r.Width - 28, 40), "CPU", _app.Settings.ManualCpu, Theme.Ice,
+            Slider(g, new RectangleF(r.X + 14, r.Y + 148, r.Width - 28, 40), "CPU", _app.Settings.ManualCpu, Theme.Ice,
                 v => _app.SetManual(v, _app.Settings.ManualGpu));
-            Slider(g, new RectangleF(r.X + 14, r.Y + 210, r.Width - 28, 40), "GPU", _app.Settings.ManualGpu, Theme.Gpu,
+            Slider(g, new RectangleF(r.X + 14, r.Y + 192, r.Width - 28, 40), "GPU", _app.Settings.ManualGpu, Theme.Gpu,
                 v => _app.SetManual(_app.Settings.ManualCpu, v));
             return;
         }
 
         var p = _app.Brain.Profile;
-        float tw = (r.Width - 24 - 16) / 3f, ty = r.Y + 160;
-        Tile(g, new RectangleF(r.X + 12, ty, tw, 50), Strings.Spanish ? "OBJETIVO" : "TARGET", $"{p.CpuTarget}°/{p.GpuTarget}°", Theme.Ice);
-        Tile(g, new RectangleF(r.X + 20 + tw, ty, tw, 50), Strings.Spanish ? "MÁX. A" : "MAX AT", $"{p.CpuLimit}°/{p.GpuLimit}°", Theme.Hot);
-        Tile(g, new RectangleF(r.X + 28 + 2 * tw, ty, tw, 50), Strings.Spanish ? "MÍNIMO" : "FLOOR", $"{p.Floor}%", Theme.Gpu);
+        float tw = (r.Width - 24 - 16) / 3f, ty = r.Y + 148;
+        Tile(g, new RectangleF(r.X + 12, ty, tw, 46), Strings.Spanish ? "OBJETIVO" : "TARGET", $"{p.CpuTarget}°/{p.GpuTarget}°", Theme.Ice);
+        Tile(g, new RectangleF(r.X + 20 + tw, ty, tw, 46), Strings.Spanish ? "MÁX. A" : "MAX AT", $"{p.CpuLimit}°/{p.GpuLimit}°", Theme.Hot);
+        Tile(g, new RectangleF(r.X + 28 + 2 * tw, ty, tw, 46), Strings.Spanish ? "MÍNIMO" : "FLOOR", $"{p.Floor}%", Theme.Gpu);
 
+        // what she has learned so far, as plain numbers
         var m = _app.Brain.Memory;
-        using var sf = Theme.F(7.75f, FontStyle.Italic);
+        float sx = r.X + 14, sy = r.Y + 204;
+        sx = Stat(g, sx, sy, Strings.Spanish ? "LECCIONES" : "LESSONS", m.Lessons.ToString());
+        sx = Stat(g, sx, sy, Strings.Spanish ? "HORAS" : "HOURS", m.HoursObserved.ToString("0.0"));
+        Stat(g, sx, sy, Strings.Spanish ? "PICO CPU/GPU" : "PEAK CPU/GPU", $"{m.MaxCpuSeen}°/{m.MaxGpuSeen}°");
+    }
+
+    private static float Stat(Graphics g, float x, float y, string label, string value)
+    {
+        using var lf = Theme.F(6.5f, FontStyle.Bold | FontStyle.Italic);
         using var mb = new SolidBrush(Theme.Muted);
-        g.DrawString(Strings.T("ui.brain", m.Lessons, m.HoursObserved, m.MaxCpuSeen, m.MaxGpuSeen), sf, mb,
-            new RectangleF(r.X + 14, r.Y + 220, r.Width - 28, 44));
+        using var vf = Theme.F(9.5f, FontStyle.Bold | FontStyle.Italic);
+        using var vb = new SolidBrush(Theme.Text);
+        g.DrawText(label, lf, mb, x, y);
+        g.DrawText(value, vf, vb, x, y + 13);
+        return x + Math.Max(g.MeasureText(label, lf).Width, g.MeasureText(value, vf).Width) + 18;
     }
 
     private static void Tile(Graphics g, RectangleF r, string label, string value, Color c)
@@ -492,18 +525,18 @@ public sealed class MainForm : Form
         using (var p = Theme.Slant(new RectangleF(r.X, r.Y + 7, 4, 12), 2)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
         using var lf = Theme.F(6.75f, FontStyle.Bold | FontStyle.Italic);
         using var mb = new SolidBrush(Theme.Muted);
-        g.DrawString(label, lf, mb, r.X + 8, r.Y + 6);
+        g.DrawText(label, lf, mb, r.X + 8, r.Y + 6);
         using var vf = Theme.F(11.5f, FontStyle.Bold | FontStyle.Italic);
         using var vb = new SolidBrush(c);
-        g.DrawString(value, vf, vb, r.X + 5, r.Y + 22);
+        g.DrawText(value, vf, vb, r.X + 6, r.Y + 20);
     }
 
     /// <summary>Row of slanted buttons; the selected one is solid blue.</summary>
-    private void Segmented(Graphics g, RectangleF r, string[] items, int selected, Action<int> pick)
+    private void Segmented(Graphics g, RectangleF r, string[] items, int selected, Action<int> pick, Color? selected2 = null)
     {
         using var f = Theme.F(8.25f, FontStyle.Bold | FontStyle.Italic);
         var fmt = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-        var widths = items.Select(t => g.MeasureString(t, f).Width + 18).ToArray();
+        var widths = items.Select(t => g.MeasureText(t, f).Width + 18).ToArray();
         float gap = 4, k = (r.Width - gap * (items.Length - 1)) / widths.Sum(), x = r.X;
         for (int i = 0; i < items.Length; i++)
         {
@@ -518,7 +551,8 @@ public sealed class MainForm : Form
             using var p = Theme.Slant(cell, 8);
             if (sel)
             {
-                using var b = new LinearGradientBrush(cell, Theme.Ice, Theme.IceDeep, 90f);
+                var top = selected2 ?? Theme.Ice;
+                using var b = new LinearGradientBrush(cell, top, selected2 is { } sc ? Theme.Lerp(sc, Color.Black, 0.18f) : Theme.IceDeep, 90f);
                 g.FillPath(b, p);
             }
             else
@@ -529,7 +563,7 @@ public sealed class MainForm : Form
                 g.DrawPath(pen, p);
             }
             using var tb = new SolidBrush(sel ? Color.White : Theme.Text);
-            g.DrawString(items[i], f, tb, cell, fmt);
+            g.DrawText(items[i], f, tb, cell, fmt);
             int idx = i;
             _hits.Add((cell, () => pick(idx)));
         }
@@ -540,8 +574,8 @@ public sealed class MainForm : Form
         using var lf = Theme.F(8.25f, FontStyle.Bold | FontStyle.Italic);
         using var tb = new SolidBrush(Theme.Text);
         using var vb = new SolidBrush(c);
-        g.DrawString(label, lf, tb, r.X, r.Y);
-        g.DrawString($"{value}%", lf, vb, r.Right - 36, r.Y);
+        g.DrawText(label, lf, tb, r.X, r.Y);
+        g.DrawText($"{value}%", lf, vb, r.Right - 36, r.Y);
         var track = new RectangleF(r.X, r.Y + 24, r.Width, 6);
         using (var p = Theme.Round(track, 3)) using (var b = new SolidBrush(Theme.PanelHi)) g.FillPath(b, p);
         var fill = new RectangleF(track.X, track.Y, Math.Max(6, track.Width * value / 100f), track.Height);
@@ -560,7 +594,7 @@ public sealed class MainForm : Form
     // ---- learned curve --------------------------------------------------------------
     private void DrawCurve(Graphics g)
     {
-        var r = new RectangleF(628, 376, 304, 136);
+        var r = new RectangleF(628, 402, 304, 110);
         Theme.Card(g, r);
         Theme.Header(g, Strings.T("ui.curve").ToUpperInvariant(), r.X + 12, r.Y + 12);
 
@@ -569,8 +603,8 @@ public sealed class MainForm : Form
         for (int i = 0; i <= 2; i++) g.DrawLine(grid, plot.X, plot.Y + i * plot.Height / 2, plot.Right, plot.Y + i * plot.Height / 2);
         using var axf = Theme.F(6.75f, FontStyle.Italic);
         using var mb = new SolidBrush(Theme.Muted);
-        g.DrawString("40°", axf, mb, plot.X - 4, plot.Bottom + 3);
-        g.DrawString("95°", axf, mb, plot.Right - 18, plot.Bottom + 3);
+        g.DrawText("40°", axf, mb, plot.X - 4, plot.Bottom + 3);
+        g.DrawText("95°", axf, mb, plot.Right - 18, plot.Bottom + 3);
 
         var s = _app.Latest;
         if (s.CpuTemp > 0)
@@ -639,7 +673,7 @@ public sealed class MainForm : Form
             g.FillEllipse(b, on ? sw.Right - 15 : sw.X + 2, sw.Y + 2, 13, 13);
         using var f = Theme.F(7.75f, FontStyle.Bold);
         using var tb = new SolidBrush(r.Contains(_mouse) ? Theme.Ice : Theme.Text);
-        g.DrawString(text, f, tb, new RectangleF(r.X + 38, r.Y, r.Width - 38, r.Height),
+        g.DrawText(text, f, tb, new RectangleF(r.X + 38, r.Y, r.Width - 38, r.Height),
             new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisWord });
         _hits.Add((r, click));
     }
@@ -656,7 +690,7 @@ public sealed class MainForm : Form
         }
         using var f = Theme.F(7.75f, FontStyle.Bold | FontStyle.Italic);
         using var tb = new SolidBrush(hover ? Color.White : Theme.Ice);
-        g.DrawString(text, f, tb, r, new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap });
+        g.DrawText(text, f, tb, r, new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap });
         _hits.Add((r, click));
     }
 

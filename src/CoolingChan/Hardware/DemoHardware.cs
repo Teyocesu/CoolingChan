@@ -29,6 +29,12 @@ public sealed class DemoHardware : IFanHardware
             (int)(fanCpu * 52), (int)(fanGpu * 50), (float)(load + Random.Shared.Next(-4, 4)));
     }
 
+    private PerfMode _perf = PerfMode.Balanced;
+    public IReadOnlyList<PerfMode> SupportedModes { get; } =
+        new[] { PerfMode.Eco, PerfMode.Quiet, PerfMode.Balanced, PerfMode.Performance, PerfMode.Turbo };
+    public PerfMode? GetPerfMode() => _perf;
+    public void SetPerfMode(PerfMode mode) => _perf = mode;
+
     public void SetMode(FanMode mode) => _mode = mode;
     public void SetSpeed(int cpuPercent, int gpuPercent) { _cpuPct = cpuPercent; _gpuPct = gpuPercent; }
     public void Dispose() { }
