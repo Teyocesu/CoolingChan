@@ -25,7 +25,18 @@ public sealed class MainForm : Form
     private bool _startup;
     private float _t, _blink;
     private DateTime _nextBlink = DateTime.Now.AddSeconds(3);
-    private float Dpi => DeviceDpi / 96f;
+    // UI zoom on top of Windows scaling: text was too small at 100 % on 1080p screens.
+    // Shrinks automatically if the window would not fit the screen.
+    private float Dpi => DeviceDpi / 96f * Zoom;
+    private float Zoom
+    {
+        get
+        {
+            var wa = Screen.FromHandle(IsHandleCreated ? Handle : IntPtr.Zero).WorkingArea;
+            float fit = Math.Min(wa.Width * 0.95f / (W * DeviceDpi / 96f), wa.Height * 0.95f / (H * DeviceDpi / 96f));
+            return Math.Clamp(Math.Min(1.2f, fit), 0.8f, 1.2f);
+        }
+    }
 
     public bool ReallyClose { get; set; }
     public event Action? SettingsChanged;
@@ -632,21 +643,22 @@ public sealed class MainForm : Form
         Theme.Card(g, r);
         var st = _app.Settings;
         float c1 = r.X + 14, c2 = r.X + 158, cw = 136;
-        Toggle(g, new RectangleF(c1, r.Y + 10, cw, 30), Strings.T("ui.strip"), st.ShowStrip, () => { st.ShowStrip = !st.ShowStrip; Changed(); });
-        Toggle(g, new RectangleF(c2, r.Y + 10, cw, 30), Strings.T("ui.trayTemps"), st.ShowTrayTemps, () => { st.ShowTrayTemps = !st.ShowTrayTemps; Changed(); });
-        Toggle(g, new RectangleF(c1, r.Y + 44, cw, 30), Strings.T("ui.bubbles"), st.ChatBubbles, () => { st.ChatBubbles = !st.ChatBubbles; Changed(); });
-        Toggle(g, new RectangleF(c2, r.Y + 44, cw, 30), Strings.T("ui.startup"), _startup, () =>
+        Toggle(g, new RectangleF(c1, r.Y + 5, cw, 28), Strings.T("ui.strip"), st.ShowStrip, () => { st.ShowStrip = !st.ShowStrip; Changed(); });
+        Toggle(g, new RectangleF(c2, r.Y + 5, cw, 28), Strings.T("ui.trayTemps"), st.ShowTrayTemps, () => { st.ShowTrayTemps = !st.ShowTrayTemps; Changed(); });
+        Toggle(g, new RectangleF(c1, r.Y + 32, cw, 28), Strings.T("ui.bubbles"), st.ChatBubbles, () => { st.ChatBubbles = !st.ChatBubbles; Changed(); });
+        Toggle(g, new RectangleF(c1, r.Y + 59, cw * 2, 28), Strings.T("ui.nitroKey"), st.NitroKeyOpensChan, () => { st.NitroKeyOpensChan = !st.NitroKeyOpensChan; Changed(); });
+        Toggle(g, new RectangleF(c2, r.Y + 32, cw, 28), Strings.T("ui.startup"), _startup, () =>
         {
             if (StartupTask.Set(!_startup)) _startup = !_startup;
             Invalidate();
         });
-        SlantButton(g, new RectangleF(c1, r.Y + 84, cw - 4, 26), Strings.T("ui.language"), () =>
+        SlantButton(g, new RectangleF(c1, r.Y + 90, cw - 4, 24), Strings.T("ui.language"), () =>
         {
             st.Language = Strings.Spanish ? "en" : "es";
             Strings.Init(st.Language);
             Changed();
         });
-        SlantButton(g, new RectangleF(c2, r.Y + 84, cw - 4, 26), Strings.T("ui.resetBrain"), () =>
+        SlantButton(g, new RectangleF(c2, r.Y + 90, cw - 4, 24), Strings.T("ui.resetBrain"), () =>
         {
             if (MessageBox.Show(this, Strings.T("ui.resetAsk"), "Cooling-chan", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {
@@ -665,7 +677,7 @@ public sealed class MainForm : Form
 
     private void Toggle(Graphics g, RectangleF r, string text, bool on, Action click)
     {
-        var sw = new RectangleF(r.X, r.Y + 7, 32, 17);
+        var sw = new RectangleF(r.X, r.Y + (r.Height - 17) / 2, 32, 17);
         using (var p = Theme.Round(sw, 8.5f))
         using (var b = new SolidBrush(on ? Theme.Ice : Theme.Line))
             g.FillPath(b, p);

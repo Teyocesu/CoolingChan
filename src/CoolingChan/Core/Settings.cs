@@ -22,6 +22,8 @@ public sealed class Settings
     public bool ShowStrip { get; set; } = true;
     public bool ShowTrayTemps { get; set; } = true;
     public bool ChatBubbles { get; set; } = true;
+    /// <summary>The keyboard's NitroSense key raises Cooling-chan (and closes the NitroSense window).</summary>
+    public bool NitroKeyOpensChan { get; set; } = true;
     public int? StripX { get; set; }
     public int? StripY { get; set; }
     public string Language { get; set; } = "auto"; // auto | es | en

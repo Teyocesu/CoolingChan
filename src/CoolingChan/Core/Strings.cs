@@ -26,6 +26,8 @@ public static class Strings
 
     private static readonly Dictionary<string, (string En, string Es)> Table = new()
     {
+        ["d.nitroKey"] = ("You called? (NitroSense key)", "¿Me llamabas? (tecla NitroSense)"),
+        ["ui.nitroKey"] = ("NitroSense key opens Cooling-chan", "Tecla NitroSense abre Cooling-chan"),
         ["ui.perf"] = ("Laptop mode", "Modo del portátil"),
         ["perf.eco"] = ("Eco", "Eco"),
         ["perf.quiet"] = ("Quiet", "Silencioso"),

@@ -81,6 +81,8 @@ dotnet run -c Release --project src/CoolingChan
 - The app needs administrator rights, because the Acer WMI interface only answers elevated processes.
 - **Start with Windows** (in the settings, or `CoolingChan.exe --register-startup`) registers two scheduled tasks with highest privileges. One starts Cooling-chan hidden in the tray at logon (on battery too). The other is an on-demand task, so a normal launch, like a desktop shortcut, opens her **without a UAC prompt**.
 - Launching her again while she is running just brings up the dashboard.
+- `CoolingChan.exe --exit` closes a running instance cleanly (fans back to Auto). It needs no elevation, which is handy for updates.
+- **NitroSense key**: with *NitroSense key opens Cooling-chan* on (default), pressing the keyboard's NitroSense key raises Cooling-chan. Acer's service brings the resident NitroSense window to the front; Cooling-chan notices through a foreground-window event, closes that window the normal way and shows itself. Turn the toggle off to use NitroSense again.
 - `--demo` runs with simulated sensors. It needs no admin rights or Acer hardware and keeps its data separate.
 - `--tray` starts hidden in the tray.
 

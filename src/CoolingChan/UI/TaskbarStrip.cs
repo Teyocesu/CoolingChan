@@ -30,7 +30,7 @@ public sealed class TaskbarStrip : Form
 
     public event Action? OpenRequested;
 
-    private float Dpi => DeviceDpi / 96f;
+    private float Dpi => DeviceDpi / 96f * 1.15f; // slightly larger than 1:1 for readable text
     private Size Logical => new(BarW + Pad * 2, BarH + BubbleH + Pad * 2);
 
     public TaskbarStrip(AppController app)

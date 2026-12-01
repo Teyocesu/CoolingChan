@@ -25,6 +25,12 @@ internal static class Program
             return StartupTask.Set(true) ? 0 : 2;
         }
 
+        // clean shutdown of a running instance (used by updates): fans go back to Auto
+        if (args.Contains("--exit")) return Signals.Send(Signals.Exit) ? 0 : 1;
+
+        // already running? just bring its window up (works without elevation)
+        if (!demo && !tray && Signals.Send(Signals.Show)) return 0;
+
         // a normal (non-elevated) launch, e.g. the desktop shortcut: go through the elevated
         // on-demand task so there is no UAC prompt; fall back to UAC if it isn't registered
         if (!demo && !IsAdmin())
@@ -34,8 +40,7 @@ internal static class Program
         if (!first)
         {
             // already running: bring its window up instead of starting a second copy
-            if (!tray && EventWaitHandle.TryOpenExisting(CoolingChanContext.ShowEventName, out var show))
-                using (show) show.Set();
+            if (!tray) Signals.Send(Signals.Show);
             return 0;
         }
 
@@ -91,14 +96,14 @@ internal static class Program
 /// <summary>Wires the controller, tray icons, mini bar and dashboard together.</summary>
 internal sealed class CoolingChanContext : ApplicationContext
 {
-    public const string ShowEventName = @"Local\CoolingChan.Show";
-
-    private readonly EventWaitHandle _showEvent = new(false, EventResetMode.AutoReset, ShowEventName);
-    private readonly RegisteredWaitHandle _showWait;
+    private readonly EventWaitHandle _showEvent = Signals.Create(Signals.Show);
+    private readonly EventWaitHandle _exitEvent = Signals.Create(Signals.Exit);
+    private readonly RegisteredWaitHandle _showWait, _exitWait;
     private readonly AppController _app;
     private readonly TrayIcons _tray;
     private readonly TaskbarStrip _strip;
     private readonly MainForm _main;
+    private readonly NitroKeyHook _nitroKey;
     private readonly System.Windows.Forms.Timer _topmost = new() { Interval = 4000 };
 
     public CoolingChanContext(IFanHardware hw, Settings settings, bool showWindow, string? snapDir = null)
@@ -107,6 +112,8 @@ internal sealed class CoolingChanContext : ApplicationContext
         _main = new MainForm(_app);
         _strip = new TaskbarStrip(_app);
         _tray = new TrayIcons(_app);
+        _nitroKey = new NitroKeyHook(() => _app.Settings.NitroKeyOpensChan && !_app.IsDemo);
+        _nitroKey.Triggered += () => { ShowMain(); _app.Say("d.nitroKey"); };
 
         _tray.OpenRequested += ShowMain;
         _strip.OpenRequested += ShowMain;
@@ -129,6 +136,8 @@ internal sealed class CoolingChanContext : ApplicationContext
         var ui = SynchronizationContext.Current!;
         _showWait = ThreadPool.RegisterWaitForSingleObject(_showEvent,
             (_, _) => ui.Post(_ => ShowMain(), null), null, Timeout.Infinite, executeOnlyOnce: false);
+        _exitWait = ThreadPool.RegisterWaitForSingleObject(_exitEvent,
+            (_, _) => ui.Post(_ => Exit(), null), null, Timeout.Infinite, executeOnlyOnce: true);
     }
 
     private void ScheduleSnapshot(string dir)
@@ -164,7 +173,10 @@ internal sealed class CoolingChanContext : ApplicationContext
     {
         _main.Show();
         if (_main.WindowState == FormWindowState.Minimized) _main.WindowState = FormWindowState.Normal;
+        // Windows may refuse a plain Activate() from a background app; a brief TopMost pops it up
+        _main.TopMost = true;
         _main.Activate();
+        _main.TopMost = false;
     }
 
     private void Exit()
@@ -178,8 +190,11 @@ internal sealed class CoolingChanContext : ApplicationContext
     {
         if (_down) return;
         _down = true;
+        _nitroKey.Dispose();
         _showWait.Unregister(null);
+        _exitWait.Unregister(null);
         _showEvent.Dispose();
+        _exitEvent.Dispose();
         _topmost.Dispose();
         _tray.Dispose();
         _app.Dispose(); // fans back to Auto

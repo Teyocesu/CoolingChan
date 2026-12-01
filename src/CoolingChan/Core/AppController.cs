@@ -111,6 +111,9 @@ public sealed class AppController : IDisposable
         Settings.ManualGpu = gpu;
     }
 
+    public void Say(string key) =>
+        Publish(new Decision(DateTime.Now, Mood.Happy, key, Array.Empty<object>(), Current, true));
+
     public void Greet() =>
         Publish(new Decision(DateTime.Now, Mood.Happy, "d.hello", Array.Empty<object>(), Current, true));
 
