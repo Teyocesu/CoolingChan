@@ -62,14 +62,22 @@ public sealed class AcerWmi : IFanHardware
         return null;
     }
 
+    // CPU temperature is mandatory; the rest may be unavailable (e.g. the dGPU powered down)
+    // and must not make the whole sample fail.
     public SensorSample Read() => new(
         DateTime.Now,
         ReadSensor(SensorCpuTemp),
-        ReadSensor(SensorGpuTemp),
-        ReadSensor(SensorSysTemp),
-        ReadSensor(SensorCpuFan),
-        ReadSensor(SensorGpuFan),
+        ReadOptional(SensorGpuTemp),
+        ReadOptional(SensorSysTemp),
+        ReadOptional(SensorCpuFan),
+        ReadOptional(SensorGpuFan),
         _cpuLoad.Sample());
+
+    private int ReadOptional(int sensor)
+    {
+        try { return ReadSensor(sensor); }
+        catch (IOException) { return 0; }
+    }
 
     public void SetMode(FanMode mode)
     {

@@ -94,4 +94,15 @@ public class CoolingBrainTests
         Assert.True(mem.Lessons > 0);
         Assert.True(brain.CurveFor("cpu").Values[FanCurve.BucketOf(84)] > before[FanCurve.BucketOf(84)]);
     }
+
+    [Fact]
+    public void Forgets_the_trend_after_a_sleep_gap()
+    {
+        var brain = new CoolingBrain(new BrainMemory());
+        var t = DateTime.Now;
+        for (int i = 0; i < 15; i++) brain.Tick(S(t = t.AddSeconds(2), 50 + i * 2, 45)); // climbing fast
+        Assert.True(brain.CpuSlope > 30);
+        brain.Tick(S(t = t.AddHours(3), 45, 40)); // laptop woke up hours later
+        Assert.Equal(0, brain.CpuSlope);
+    }
 }

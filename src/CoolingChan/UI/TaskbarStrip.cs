@@ -321,14 +321,46 @@ public sealed class TaskbarStrip : Form
 
     protected override void OnMouseDoubleClick(MouseEventArgs e) => OpenRequested?.Invoke();
 
-    /// <summary>Keep it above the taskbar even after the taskbar itself was clicked.</summary>
-    public void KeepOnTop()
+    private bool _hiddenForFullscreen;
+
+    /// <summary>
+    /// Keeps it above the taskbar, but steps aside while a fullscreen app (game, video) owns
+    /// the monitor the strip is on, instead of floating over it.
+    /// </summary>
+    public void KeepOnTop(bool wanted)
     {
-        if (Visible) SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        bool fullscreen = wanted && ForegroundIsFullscreen();
+        if (!wanted || fullscreen)
+        {
+            if (Visible) { Hide(); _hiddenForFullscreen = fullscreen; }
+            return;
+        }
+        if (!Visible) { Show(); _hiddenForFullscreen = false; }
+        SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+    }
+
+    private bool ForegroundIsFullscreen()
+    {
+        IntPtr fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero || fg == Handle || fg == GetShellWindow() || fg == GetDesktopWindow()) return false;
+        var cls = new System.Text.StringBuilder(64);
+        GetClassName(fg, cls, cls.Capacity);
+        if (cls.ToString() is "WorkerW" or "Progman" or "Shell_TrayWnd") return false; // desktop / taskbar
+        if (!GetWindowRect(fg, out var r)) return false;
+        var screen = Screen.FromHandle(fg);
+        if (!screen.Bounds.IntersectsWith(Bounds)) return false; // other monitor
+        var b = screen.Bounds;
+        return r.L <= b.Left && r.T <= b.Top && r.R >= b.Right && r.B >= b.Bottom;
     }
 
     // ---- native ---------------------------------------------------------------------
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int x, y; }
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int L, T, R, B; }
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
+    [DllImport("user32.dll")] private static extern IntPtr GetDesktopWindow();
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr h, System.Text.StringBuilder sb, int n);
     [StructLayout(LayoutKind.Sequential)] private struct SIZE { public int cx, cy; }
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     private struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }

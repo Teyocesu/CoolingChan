@@ -113,13 +113,22 @@ internal sealed class CoolingChanContext : ApplicationContext
         _strip = new TaskbarStrip(_app);
         _tray = new TrayIcons(_app);
         _nitroKey = new NitroKeyHook(() => _app.Settings.NitroKeyOpensChan && !_app.IsDemo);
-        _nitroKey.Triggered += () => { ShowMain(); _app.Say("d.nitroKey"); };
+        var started = DateTime.Now;
+        _nitroKey.Triggered += () =>
+        {
+            // NitroSense may pop its own window at logon: close it, but don't open the
+            // dashboard unless the key is pressed after startup has settled
+            if (DateTime.Now - started < TimeSpan.FromSeconds(60)) return;
+            ShowMain();
+            _app.Say("d.nitroKey");
+        };
 
         _tray.OpenRequested += ShowMain;
         _strip.OpenRequested += ShowMain;
         _tray.ExitRequested += Exit;
         _main.SettingsChanged += ApplySettings;
-        _topmost.Tick += (_, _) => _strip.KeepOnTop();
+        _topmost.Interval = 1500;
+        _topmost.Tick += (_, _) => _strip.KeepOnTop(_app.Settings.ShowStrip);
         _topmost.Start();
 
         ApplySettings();
@@ -164,7 +173,7 @@ internal sealed class CoolingChanContext : ApplicationContext
 
     private void ApplySettings()
     {
-        if (_app.Settings.ShowStrip) _strip.Show(); else _strip.Hide();
+        _strip.KeepOnTop(_app.Settings.ShowStrip);
         _tray.Rebuild();
         _tray.Refresh();
     }

@@ -27,15 +27,15 @@ public sealed class MainForm : Form
     private DateTime _nextBlink = DateTime.Now.AddSeconds(3);
     // UI zoom on top of Windows scaling: text was too small at 100 % on 1080p screens.
     // Shrinks automatically if the window would not fit the screen.
-    private float Dpi => DeviceDpi / 96f * Zoom;
-    private float Zoom
+    // computed once per monitor/DPI change, not on every paint and mouse event
+    private float _zoom = ComputeZoom(Screen.PrimaryScreen!, 96);
+    private float Dpi => DeviceDpi / 96f * _zoom;
+
+    private static float ComputeZoom(Screen screen, int dpi)
     {
-        get
-        {
-            var wa = Screen.FromHandle(IsHandleCreated ? Handle : IntPtr.Zero).WorkingArea;
-            float fit = Math.Min(wa.Width * 0.95f / (W * DeviceDpi / 96f), wa.Height * 0.95f / (H * DeviceDpi / 96f));
-            return Math.Clamp(Math.Min(1.2f, fit), 0.8f, 1.2f);
-        }
+        var wa = screen.WorkingArea;
+        float fit = Math.Min(wa.Width * 0.95f / (W * dpi / 96f), wa.Height * 0.95f / (H * dpi / 96f));
+        return Math.Clamp(Math.Min(1.2f, fit), 0.8f, 1.2f);
     }
 
     public bool ReallyClose { get; set; }
@@ -84,6 +84,7 @@ public sealed class MainForm : Form
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
         base.OnDpiChanged(e);
+        _zoom = ComputeZoom(Screen.FromHandle(Handle), DeviceDpi);
         ClientSize = new Size((int)(W * Dpi), (int)(H * Dpi));
     }
 
@@ -746,10 +747,16 @@ public sealed class MainForm : Form
         var p = Logical(e.Location);
         if (_activeSlider != null) { _activeSlider(p.X); return; }
 
-        bool wasOver = HitAt(_mouse), over = HitAt(p);
+        // repaint only when the hovered control changes, not on every mouse move
+        var before = HoveredRect(_mouse);
+        var after = HoveredRect(p);
         _mouse = p;
-        Cursor = over ? Cursors.Hand : Cursors.Default;
-        if (over || wasOver) Invalidate();
+        Cursor = after != null ? Cursors.Hand : Cursors.Default;
+        if (before != after)
+        {
+            if (before is { } b0) Invalidate(Rectangle.Round(Scaled(RectangleF.Inflate(b0, 4, 4))));
+            if (after is { } a0) Invalidate(Rectangle.Round(Scaled(RectangleF.Inflate(a0, 4, 4))));
+        }
     }
 
     protected override void OnMouseLeave(EventArgs e)
@@ -759,7 +766,12 @@ public sealed class MainForm : Form
         Invalidate();
     }
 
-    private bool HitAt(PointF p) => _hits.Any(h => h.Rect.Contains(p)) || _sliders.Any(s => s.Rect.Contains(p));
+    private RectangleF? HoveredRect(PointF p)
+    {
+        foreach (var h in _hits) if (h.Rect.Contains(p)) return h.Rect;
+        foreach (var s in _sliders) if (s.Rect.Contains(p)) return s.Rect;
+        return null;
+    }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {

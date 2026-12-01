@@ -137,6 +137,9 @@ public sealed class CoolingBrain
 
     private void Observe(SensorSample s)
     {
+        // after sleep/hibernate the old samples say nothing about the current trend
+        if (_lastTick != DateTime.MinValue && s.Time - _lastTick > TimeSpan.FromSeconds(30))
+            _window.Clear();
         if (_window.Count == 0)
         {
             _cpuEma = s.CpuTemp; _gpuEma = s.GpuTemp; _loadEma = _loadEmaSlow = s.CpuLoad;

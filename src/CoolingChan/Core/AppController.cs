@@ -18,6 +18,10 @@ public sealed class AppController : IDisposable
     private readonly SensorSample[] _history = new SensorSample[HistoryLength];
     private readonly object _lock = new();
     private readonly object _brainLock = new(); // brain runs on the timer thread, UI reads it
+    private readonly object _applyLock = new(); // _applied is a multi-field struct shared by both threads
+    private readonly object _perfLock = new();  // UI mode changes vs. the periodic external-change check
+    private static readonly object SaveLock = new();
+    private volatile bool _forceApply;
     private int _historyCount, _historyHead, _errors;
     private FanCommand? _applied;
     private DateTime _lastApply = DateTime.MinValue, _lastSave = DateTime.Now;
@@ -27,7 +31,7 @@ public sealed class AppController : IDisposable
     public CoolingBrain Brain { get; }
     public bool IsDemo => _hw is DemoHardware;
     public SensorSample Latest { get; private set; }
-    public FanCommand Current => _applied ?? new FanCommand(FanMode.Auto, 0, 0);
+    public FanCommand Current { get { lock (_applyLock) return _applied ?? new FanCommand(FanMode.Auto, 0, 0); } }
     public List<Decision> Log { get; } = new();
     public bool NitroSenseRunning { get; private set; }
 
@@ -46,7 +50,7 @@ public sealed class AppController : IDisposable
               ?? throw new InvalidOperationException("AppController must be created on the UI thread.");
         Settings = settings;
         Brain = new CoolingBrain(Settings.Load<BrainMemory>("brain.json")) { Personality = settings.Personality };
-        NitroSenseRunning = Process.GetProcessesByName("NitroSense").Length > 0;
+        NitroSenseRunning = IsNitroSenseRunning();
         // restore the user's laptop profile so NitroSense isn't needed after boot
         try
         {
@@ -72,7 +76,7 @@ public sealed class AppController : IDisposable
     {
         Settings.Control = mode;
         lock (_brainLock) Brain.Reset();
-        _applied = null; // force re-apply
+        _forceApply = true;
         string key = mode switch
         {
             ControlMode.Auto => "d.ctlAuto",
@@ -96,9 +100,12 @@ public sealed class AppController : IDisposable
     {
         try
         {
-            _hw.SetPerfMode(mode);
-            PerfMode = _hw.GetPerfMode() ?? mode;
-            Settings.PerfMode = PerfMode;
+            lock (_perfLock)
+            {
+                _hw.SetPerfMode(mode);
+                PerfMode = _hw.GetPerfMode() ?? mode;
+                Settings.PerfMode = PerfMode;
+            }
             Publish(new Decision(DateTime.Now, Mood.Happy, "d.perf", new object[] { Strings.PerfName(PerfMode.Value) }, Current, true));
             SaveAll();
         }
@@ -114,8 +121,15 @@ public sealed class AppController : IDisposable
             catch { /* already gone or protected */ }
             finally { p.Dispose(); }
         }
-        NitroSenseRunning = Process.GetProcessesByName("NitroSense").Length > 0;
+        NitroSenseRunning = IsNitroSenseRunning();
         if (!NitroSenseRunning) Say("d.nitroClosed");
+    }
+
+    private static bool IsNitroSenseRunning()
+    {
+        var list = Process.GetProcessesByName("NitroSense");
+        foreach (var p in list) p.Dispose();
+        return list.Length > 0;
     }
 
     public void SetManual(int cpu, int gpu)
@@ -183,6 +197,8 @@ public sealed class AppController : IDisposable
             {
                 try
                 {
+                    lock (_perfLock)
+                    {
                     var now = _hw.GetPerfMode();
                     if (now != null && PerfMode != null && now != PerfMode)
                     {
@@ -190,13 +206,14 @@ public sealed class AppController : IDisposable
                         Publish(new Decision(DateTime.Now, Mood.Focused, "d.perfExternal", new object[] { Strings.PerfName(now.Value) }, Current, false));
                     }
                     PerfMode = now ?? PerfMode;
+                    }
                 }
                 catch { }
             }
             _ui.Post(_ => Updated?.Invoke(s), null);
 
             if (_perfPoll % 15 == 0) // every ~30 s
-                NitroSenseRunning = Process.GetProcessesByName("NitroSense").Length > 0;
+                NitroSenseRunning = IsNitroSenseRunning();
 
             if (DateTime.Now - _lastSave > TimeSpan.FromMinutes(5))
             {
@@ -211,13 +228,17 @@ public sealed class AppController : IDisposable
     /// in case another tool (NitroSense) overwrote it.</summary>
     private void Apply(FanCommand cmd)
     {
-        bool changed = _applied is not { } a || a != cmd;
+        FanCommand? last;
+        lock (_applyLock) last = _applied;
+        bool force = _forceApply;
+        bool changed = force || last is not { } a || a != cmd;
         if (!changed && DateTime.Now - _lastApply < TimeSpan.FromSeconds(30)) return;
         try
         {
-            if (_applied?.Mode != cmd.Mode || !changed) _hw.SetMode(cmd.Mode);
+            if (force || last?.Mode != cmd.Mode || !changed) _hw.SetMode(cmd.Mode);
             if (cmd.Mode == FanMode.Custom) _hw.SetSpeed(cmd.CpuPercent, cmd.GpuPercent);
-            _applied = cmd;
+            lock (_applyLock) _applied = cmd;
+            _forceApply = false;
             _lastApply = DateTime.Now;
         }
         catch { /* try again next tick */ }
@@ -226,8 +247,9 @@ public sealed class AppController : IDisposable
     private void Fallback()
     {
         try { _hw.SetMode(FanMode.Auto); } catch { }
-        _applied = new FanCommand(FanMode.Auto, 0, 0);
-        Publish(new Decision(DateTime.Now, Mood.Worried, "d.error", Array.Empty<object>(), _applied.Value, true));
+        var auto = new FanCommand(FanMode.Auto, 0, 0);
+        lock (_applyLock) _applied = auto;
+        Publish(new Decision(DateTime.Now, Mood.Worried, "d.error", Array.Empty<object>(), auto, true));
     }
 
     private void Publish(Decision d) => _ui.Post(_ =>
@@ -239,8 +261,12 @@ public sealed class AppController : IDisposable
 
     public void SaveAll()
     {
-        Settings.Save("settings.json", Settings);
-        lock (_brainLock) Settings.Save("brain.json", Brain.Memory);
+        // timer thread and UI both save; they share the same temp file names
+        lock (SaveLock)
+        {
+            Settings.Save("settings.json", Settings);
+            lock (_brainLock) Settings.Save("brain.json", Brain.Memory);
+        }
     }
 
     /// <summary>Copy of a learned curve for drawing.</summary>
@@ -270,7 +296,9 @@ public sealed class AppController : IDisposable
     public void Dispose()
     {
         _timer.Dispose();
-        while (Volatile.Read(ref _busy) == 1) Thread.Sleep(10);
+        // wait for an in-flight tick, but never hang the exit on a stuck WMI call
+        var until = DateTime.Now.AddSeconds(3);
+        while (Volatile.Read(ref _busy) == 1 && DateTime.Now < until) Thread.Sleep(10);
         try { _hw.SetMode(FanMode.Auto); } catch { }
         SaveAll();
         _hw.Dispose();
