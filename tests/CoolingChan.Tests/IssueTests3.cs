@@ -65,6 +65,44 @@ public class IssueTests3
         app.Dispose();
     }
 
+    [Fact]
+    public void Issue24_first_read_can_time_out_and_recover()
+    {
+        using var env = new TestEnvironment();
+        var hw = new ScriptedHardware();
+        using var app = env.Controller(hw);
+        var clock = DateTime.Now;
+        app.Now = () => clock;
+        var reader = new Thread(app.TickForTest);
+        hw.BlockNextRead();
+        reader.Start();
+        try
+        {
+            Assert.True(hw.ReadEntered.Wait(5000));
+            clock = clock.AddSeconds(4);
+            app.TickForTest();
+            Assert.False(app.TelemetryStale);
+
+            clock = clock.AddSeconds(4);
+            app.TickForTest();
+            Assert.True(app.TelemetryStale);
+            Assert.True(SpinWait.SpinUntil(() =>
+            {
+                lock (hw.Calls) return hw.Calls.Contains("SetMode(Auto)");
+            }, 5000));
+        }
+        finally
+        {
+            hw.ReleaseRead();
+            Assert.True(reader.Join(5000));
+        }
+        Application.DoEvents();
+        Assert.False(app.TelemetryStale);
+        Assert.Equal(hw.Next.Cpu, app.Latest.CpuTemp);
+        Assert.Single(app.Log.Where(d => d.Key == "d.sensorsHung"));
+        Assert.Single(app.Log.Where(d => d.Key == "d.sensorsBack"));
+    }
+
     // #22: no lessons while the hardware refuses every command
     [Fact]
     public void Issue22_no_learning_while_commands_are_refused()

@@ -382,7 +382,9 @@ public sealed class MainForm : Form
         Tip(new RectangleF(x + 3 * (w + gap), 64, w, 116), "tip.load");
         // while telemetry is lost the last sample is not presented as current (#15)
         bool stale = _app.TelemetryStale;
-        string noData = Strings.T("ui.noData").ToUpperInvariant();
+        bool waiting = !stale && s.Time == default;
+        string noData = Strings.T(waiting ? "ui.waitingData" : "ui.noData").ToUpperInvariant();
+        stale |= waiting;
         GaugeCard(g, new RectangleF(x, 64, w, 116), Strings.T("ui.cpu"), stale ? 0 : s.CpuTemp, stale ? noData : $"{s.CpuFanRpm} RPM", Theme.Ice);
         GaugeCard(g, new RectangleF(x + (w + gap), 64, w, 116), Strings.T("ui.gpu"), stale ? 0 : s.GpuTemp, stale ? noData : $"{s.GpuFanRpm} RPM", Theme.Gpu);
 
