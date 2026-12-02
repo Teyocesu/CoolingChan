@@ -1,0 +1,46 @@
+name: Release
+
+# Builds the two downloads and attaches them to a GitHub release when a v* tag is pushed.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # SDK 10 reads the .slnx solution; the 8.0 runtime runs the net8.0 tests
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Test
+        run: dotnet test --configuration Release
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          dotnet publish src/CoolingChan -c Release -r win-x64 --self-contained false -o out/fd
+          dotnet publish src/CoolingChan -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true -o out/sc
+          Compress-Archive -Path out/fd/* -DestinationPath "CoolingChan-$version-win-x64.zip"
+          Compress-Archive -Path out/sc/* -DestinationPath "CoolingChan-$version-win-x64-standalone.zip"
+
+      - name: Attach to release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) { gh release create $tag --title "Cooling-chan $tag" --generate-notes }
+          gh release upload $tag (Get-ChildItem CoolingChan-*.zip) --clobber

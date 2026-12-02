@@ -1,0 +1,14 @@
+# Normalize line endings in the repository; check out with the platform default
+* text=auto
+
+*.cs      text diff=csharp
+*.csproj  text
+*.slnx    text
+*.md      text
+*.yml     text
+*.json    text
+*.manifest text
+
+*.png     binary
+*.ico     binary
+*.zip     binary

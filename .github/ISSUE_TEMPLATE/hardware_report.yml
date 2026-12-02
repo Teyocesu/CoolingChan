@@ -1,0 +1,25 @@
+name: Hardware report
+description: Tell us whether Cooling-chan works on your Acer laptop
+labels: [hardware]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Laptop model
+      placeholder: e.g. Acer Predator Helios 16 PH16-71
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works?
+      options:
+        - label: Temperatures and fan RPM are shown
+        - label: Fan control (Cooling-chan / Max / Manual) changes the fan speed
+        - label: Laptop modes (Eco / Quiet / Balanced / Performance / Turbo) apply
+        - label: The NitroSense key opens Cooling-chan
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Anything that did not work, or error messages.

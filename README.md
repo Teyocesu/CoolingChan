@@ -6,6 +6,13 @@
 
 <p align="center">Adaptive fan controller and temperature monitor for Acer Nitro / Predator laptops.</p>
 
+<p align="center">
+  <a href="https://github.com/Teyocesu/CoolingChan/actions/workflows/ci.yml"><img src="https://github.com/Teyocesu/CoolingChan/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/Teyocesu/CoolingChan/releases/latest"><img src="https://img.shields.io/github/v/release/Teyocesu/CoolingChan" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/Teyocesu/CoolingChan" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-blue" alt="Windows 10 | 11">
+</p>
+
 ---
 
 ## What it does
@@ -71,7 +78,16 @@ Other Nitro/Predator models that expose the same class will probably work, but t
 
 ## Install and run
 
-Requirements: Windows 10/11 and the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
+Download the latest version from **[Releases](https://github.com/Teyocesu/CoolingChan/releases/latest)**:
+
+| Download | Size | Needs |
+|---|---|---|
+| `CoolingChan-<version>-win-x64-standalone.zip` | larger | nothing else |
+| `CoolingChan-<version>-win-x64.zip` | small | the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) |
+
+Unzip it anywhere (for example `%LocalAppData%\Programs\CoolingChan`) and run `CoolingChan.exe`.
+
+Or build it from source (Windows 10/11, [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)):
 
 ```powershell
 git clone https://github.com/Teyocesu/CoolingChan.git
@@ -114,6 +130,14 @@ art/                       original character sheets
 ```powershell
 dotnet test
 ```
+
+## Contributing
+
+Bug reports, hardware reports from other Acer models and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [changelog](CHANGELOG.md). Security problems: please follow [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE) © 2026 Teyocesu
 
 ## Credits
 
