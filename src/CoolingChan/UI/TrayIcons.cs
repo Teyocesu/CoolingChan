@@ -34,7 +34,7 @@ public sealed class TrayIcons : IDisposable
         _app.Decided += d =>
         {
             if (_app.Settings.ChatBubbles && !_app.Settings.ShowStrip && d.Important)
-                _chan.ShowBalloonTip(4000, "Cooling-chan", Strings.T(d.Key, d.Args), ToolTipIcon.None);
+                _chan.ShowBalloonTip(4000, "Cooling-chan", Dialogue.Text(d), ToolTipIcon.None);
         };
     }
 

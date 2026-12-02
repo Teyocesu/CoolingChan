@@ -37,6 +37,7 @@ public sealed class AppController : IDisposable
     public SensorSample Latest { get; private set; }
     public FanCommand Current { get { lock (_applyLock) return _applied ?? new FanCommand(FanMode.Auto, 0, 0); } }
     public List<Decision> Log { get; } = new();
+    private readonly Dialogue _dialogue = new();
     public bool NitroSenseRunning { get; private set; }
 
     /// <summary>Profile the firmware currently reports (null until read / unsupported).</summary>
@@ -148,7 +149,7 @@ public sealed class AppController : IDisposable
                 PerfMode = _hw.GetPerfMode() ?? mode;
                 Settings.PerfMode = PerfMode;
             }
-            Publish(new Decision(DateTime.Now, Mood.Happy, "d.perf", new object[] { Strings.PerfName(PerfMode.Value) }, Current, true));
+            Publish(new Decision(DateTime.Now, Mood.Happy, "d.perf", new object[] { PerfMode.Value }, Current, true));
             SaveAll();
         }
         catch { /* firmware refused; keep the old value */ }
@@ -269,7 +270,7 @@ public sealed class AppController : IDisposable
                     if (now != null && PerfMode != null && now != PerfMode)
                     {
                         Settings.PerfMode = now; // changed outside (mode key / NitroSense): follow it
-                        Publish(new Decision(DateTime.Now, Mood.Focused, "d.perfExternal", new object[] { Strings.PerfName(now.Value) }, Current, false));
+                        Publish(new Decision(DateTime.Now, Mood.Focused, "d.perfExternal", new object[] { now.Value }, Current, false));
                     }
                     PerfMode = now ?? PerfMode;
                     }
@@ -379,6 +380,7 @@ public sealed class AppController : IDisposable
 
     private void Publish(Decision d) => _ui.Post(_ =>
     {
+        d = _dialogue.Choose(d);
         Log.Insert(0, d);
         if (Log.Count > 50) Log.RemoveAt(Log.Count - 1);
         Decided?.Invoke(d);

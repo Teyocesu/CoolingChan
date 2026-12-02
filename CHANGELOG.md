@@ -3,6 +3,10 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-01
+
+- Added 82 new English and Spanish dialogue lines across 24 situations. Each situation cycles through its lines before repeating.
+
 ## [1.0.0] - 2026-12-01
 
 First public release.
@@ -29,4 +33,5 @@ First public release.
 - Learning pauses while fan writes are refused and only uses samples taken under her own control.
 - Stale or missing telemetry and unconfirmed fan states are shown as such, never as current values or Auto.
 
+[1.0.1]: https://github.com/Teyocesu/CoolingChan/releases/tag/v1.0.1
 [1.0.0]: https://github.com/Teyocesu/CoolingChan/releases/tag/v1.0.0
