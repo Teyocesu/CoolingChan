@@ -278,7 +278,7 @@ public sealed class MainForm : Form
         float room = card.Bottom - 14 - 422, used = 0;
         foreach (var d in msgs)
         {
-            string text = Strings.T(d.Key, d.Args);
+            string text = Dialogue.Text(d);
             var size = g.MeasureText(text, bf, 176);
             float h = Math.Max(30, size.Height + 12);
             if (used + h > room) break;

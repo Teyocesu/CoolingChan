@@ -8,7 +8,10 @@ public enum Mood { Sleepy, Happy, Focused, Worried, Panic }
 public readonly record struct FanCommand(FanMode Mode, int CpuPercent, int GpuPercent);
 
 /// <summary>Something worth telling the user about. Text is a Strings key plus arguments.</summary>
-public sealed record Decision(DateTime Time, Mood Mood, string Key, object[] Args, FanCommand Command, bool Important);
+public sealed record Decision(DateTime Time, Mood Mood, string Key, object[] Args, FanCommand Command, bool Important)
+{
+    internal int Line { get; init; }
+}
 
 /// <summary>Learned state that survives restarts.</summary>
 public sealed class BrainMemory

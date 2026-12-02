@@ -183,7 +183,7 @@ public sealed class TaskbarStrip : Form
             using var f = Theme.F(8.25f, FontStyle.Bold);
             using var tb = new SolidBrush(Color.FromArgb((int)(255 * pop), Theme.Text));
             var fmt = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisWord };
-            string msg = Strings.T(_bubble.Key, _bubble.Args);
+            string msg = Dialogue.Text(_bubble);
             if (crispText && opaque) g.DrawText(msg, f, tb, textRect, fmt);
             else if (!crispText && !opaque) g.DrawString(msg, f, tb, textRect, fmt); // fading in: soft text is fine
             if (opaque) areas.Add(RectangleF.Inflate(textRect, 2, 0));
