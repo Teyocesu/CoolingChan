@@ -21,10 +21,22 @@ public sealed class TaskbarStrip : Form
     private const int BarW = 252, BarH = 42, BubbleH = 50, Pad = 8; // logical px
 
     private readonly AppController _app;
-    private readonly System.Windows.Forms.Timer _anim = new() { Interval = 60 };
+    private readonly FrameClock _clock = new();
+    private float _t, _renderAcc;
+    private Surface? _surface;
+    private Bitmap? _flat;
+
+    // speech bubble timeline (seconds since it appeared): pop in → "typing…" dots → letters
+    // appear → stays long enough to read → fades out sliding down
+    private const float AppearTime = 0.32f, DotsUntil = 0.62f, Grow = 0.22f, ExitTime = 0.34f;
+    private const float TypeAt = DotsUntil + Grow; // the dots pill widens into the full bubble, then she types
     private Decision? _bubble;
-    private DateTime _bubbleUntil, _bubbleStart;
-    private float _t;
+    private float _bubbleAge, _bubbleExitAt, _bubbleFrom = 0.6f;
+    private List<string>? _bubbleLines;
+    private readonly Spring _hop = new(0, stiffness: 320, damping: 15); // her little jump when she speaks
+    // numbers roll when they change: the old one slides up and fades, the new one rises in
+    private const float TickTime = 0.34f;
+    private readonly Dictionary<string, (string? Prev, string Cur, float Age)> _ticks = new();
     private Point _dragFrom;
     private bool _dragging, _hover;
 
@@ -42,9 +54,9 @@ public sealed class TaskbarStrip : Form
         StartPosition = FormStartPosition.Manual;
         Size = new Size((int)(Logical.Width * Dpi), (int)(Logical.Height * Dpi));
 
-        _app.Updated += _ => Render();
+        _app.Updated += _ => { if (!_clock.Running) Render(); };
         _app.Decided += OnDecided;
-        _anim.Tick += (_, _) => Animate();
+        _clock.Frame += OnFrame;
         PlaceDefault();
     }
 
@@ -94,21 +106,41 @@ public sealed class TaskbarStrip : Form
     private void OnDecided(Decision d)
     {
         if (!_app.Settings.ChatBubbles || !Visible) return;
+        // a new line while one is still showing pops the bubble again instead of starting over
+        _bubbleFrom = _bubble != null && _bubbleAge < _bubbleExitAt ? 0.9f : 0.6f;
         _bubble = d;
-        _bubbleStart = DateTime.Now;
-        _bubbleUntil = DateTime.Now + TimeSpan.FromSeconds(d.Important ? 7 : 5);
-        _anim.Start();
-        Render();
+        _bubbleAge = 0;
+        _bubbleLines = null; // wrapped on the next render, when a Graphics is at hand
+        string text = Dialogue.Text(d);
+        float read = Math.Clamp(text.Length / 16f, 2.4f, 6f) + (d.Important ? 1.2f : 0);
+        _bubbleExitAt = TypeAt + text.Length / TypeText.Speed + read;
+        _hop.Impulse(-150);
+        _clock.Wake();
     }
 
-    private void Animate()
+    private bool OnFrame(float dt)
     {
-        _t += 0.06f;
-        bool talking = _bubble != null && DateTime.Now < _bubbleUntil;
-        if (!talking) _bubble = null;
-        bool panic = Mood() == Brain.Mood.Panic;
-        if (!talking && !panic) _anim.Stop();
-        Render();
+        _t += dt;
+        bool busy = _hop.Step(dt);
+        if (_bubble != null)
+        {
+            _bubbleAge += dt;
+            if (_bubbleAge >= _bubbleExitAt + ExitTime) { _bubble = null; _bubbleLines = null; }
+            else busy = true;
+        }
+        busy |= Mood() == Brain.Mood.Panic; // trembling face
+        foreach (var k in _ticks.Keys.ToList())
+        {
+            var tk = _ticks[k];
+            if (tk.Age >= TickTime) continue;
+            _ticks[k] = tk with { Age = tk.Age + dt };
+            busy = true;
+        }
+        // full frame rate while the bubble pops in/out or she hops; ~30 fps while typing is plenty
+        bool quick = !_hop.Settled || (_bubble != null && (_bubbleAge < AppearTime || (_bubbleAge > DotsUntil && _bubbleAge < TypeAt) || _bubbleAge > _bubbleExitAt));
+        _renderAcc += dt;
+        if (quick || _renderAcc >= 0.03f || !busy) { _renderAcc = 0; Render(); }
+        return busy;
     }
 
     private Mood Mood() => _app.Settings.Control == ControlMode.CoolingChan ? _app.Brain.Mood : Brain.Mood.Happy;
@@ -118,7 +150,14 @@ public sealed class TaskbarStrip : Form
     {
         if (!IsHandleCreated || !Visible) return;
         int w = Width, h = Height;
-        using var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        if (_surface == null || _surface.Width != w || _surface.Height != h)
+        {
+            _surface?.Dispose();
+            _flat?.Dispose();
+            _surface = new Surface(w, h);
+            _flat = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+        }
+        var bmp = _surface.Bitmap;
         using (var g = Graphics.FromImage(bmp))
         {
             g.Clear(Color.Transparent);
@@ -128,7 +167,7 @@ public sealed class TaskbarStrip : Form
 
             // ClearType needs an opaque background, so text is drawn on an opaque copy and
             // pasted back only inside the white bar/bubble interiors (which are opaque anyway)
-            using var flat = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+            var flat = _flat!;
             using (var gf = Graphics.FromImage(flat))
             {
                 gf.Clear(Color.White);
@@ -145,7 +184,7 @@ public sealed class TaskbarStrip : Form
                 g.DrawImage(flat, dev, dev, GraphicsUnit.Pixel);
             }
         }
-        Push(bmp);
+        Push(_surface);
     }
 
     /// <summary>
@@ -162,31 +201,64 @@ public sealed class TaskbarStrip : Form
         // ---- bubble ----------------------------------------------------------------
         if (_bubble != null)
         {
-            float pop = (float)Math.Min(1, (DateTime.Now - _bubbleStart).TotalMilliseconds / 160);
-            var br = new RectangleF(Pad + 2, Pad + 4 + (1 - pop) * 6, BarW - 4, BubbleH - 14);
-            var textRect = new RectangleF(br.X + 10, br.Y + 2, br.Width - 16, br.Height - 2);
-            bool opaque = pop >= 1;
-            if (!textOnly) {
-            Theme.Shadow(g, br, 10, 18);
-            using var path = Theme.Round(br, 10);
-            using (var fill = new SolidBrush(Color.FromArgb((int)(255 * pop), 255, 255, 255))) g.FillPath(fill, path);
-            using (var pen = new Pen(Color.FromArgb((int)(255 * pop), Mood() == Brain.Mood.Panic ? Theme.Hot : Theme.Ice), 1.5f)) g.DrawPath(pen, path);
-            // tail toward her face
-            var tail = new[] { new PointF(br.X + 22, br.Bottom - 1), new PointF(br.X + 34, br.Bottom - 1), new PointF(br.X + 22, br.Bottom + 8) };
-            using (var tb2 = new SolidBrush(Color.FromArgb((int)(255 * pop), 255, 255, 255))) g.FillPolygon(tb2, tail);
-            using (var tp = new Pen(Color.FromArgb((int)(255 * pop), Mood() == Brain.Mood.Panic ? Theme.Hot : Theme.Ice), 1.5f))
+            float age = _bubbleAge;
+            // pop in with a little overshoot, then on the way out fade and sink
+            float scale = Ease.Lerp(_bubbleFrom, 1f, Ease.OutBack(age / AppearTime, 2.2f));
+            float alpha = Ease.OutCubic(age / (AppearTime * 0.7f));
+            float sink = 0;
+            if (age > _bubbleExitAt)
             {
-                g.DrawLine(tp, tail[0].X, tail[0].Y, tail[2].X, tail[2].Y);
-                g.DrawLine(tp, tail[1].X, tail[1].Y, tail[2].X, tail[2].Y);
+                float e = Ease.InCubic((age - _bubbleExitAt) / ExitTime);
+                alpha *= 1 - e;
+                sink = e * 7;
+                scale *= 1 - e * 0.04f;
             }
-            }
+            var full = new RectangleF(Pad + 2, Pad + 4 + sink, BarW - 4, BubbleH - 14);
+            // while she "types" the bubble is a small pill; then it widens to fit the message
+            float grow = Ease.OutCubic((age - DotsUntil) / Grow);
+            var br = new RectangleF(full.X, full.Y, Ease.Lerp(60, full.Width, grow), full.Height);
+            var textRect = new RectangleF(full.X + 10, full.Y + 1, full.Width - 18, full.Height - 2);
+            bool steady = age >= TypeAt && age <= _bubbleExitAt; // full size and opaque
+            Color edge = Mood() == Brain.Mood.Panic ? Theme.Hot : Theme.Ice;
             using var f = Theme.F(8.25f, FontStyle.Bold);
-            using var tb = new SolidBrush(Color.FromArgb((int)(255 * pop), Theme.Text));
-            var fmt = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisWord };
-            string msg = Dialogue.Text(_bubble);
-            if (crispText && opaque) g.DrawText(msg, f, tb, textRect, fmt);
-            else if (!crispText && !opaque) g.DrawString(msg, f, tb, textRect, fmt); // fading in: soft text is fine
-            if (opaque) areas.Add(RectangleF.Inflate(textRect, 2, 0));
+            _bubbleLines ??= TypeText.Wrap(g, Dialogue.Text(_bubble), f, textRect.Width, maxLines: 2);
+
+            var state = g.Save();
+            if (MathF.Abs(scale - 1) > 0.001f)
+            {
+                // grow out of the tail, which points at her face
+                var anchor = new PointF(br.X + 26, br.Bottom + 6);
+                g.TranslateTransform(anchor.X, anchor.Y);
+                g.ScaleTransform(scale, scale);
+                g.TranslateTransform(-anchor.X, -anchor.Y);
+            }
+            if (!textOnly)
+            {
+                Theme.Shadow(g, br, 10, (int)(18 * alpha));
+                using var path = Theme.Round(br, 10);
+                using (var fill = new SolidBrush(Color.FromArgb((int)(255 * alpha), 255, 255, 255))) g.FillPath(fill, path);
+                using (var pen = new Pen(Color.FromArgb((int)(255 * alpha), edge), 1.5f)) g.DrawPath(pen, path);
+                var tail = new[] { new PointF(br.X + 22, br.Bottom - 1), new PointF(br.X + 34, br.Bottom - 1), new PointF(br.X + 22, br.Bottom + 8) };
+                using (var tb2 = new SolidBrush(Color.FromArgb((int)(255 * alpha), 255, 255, 255))) g.FillPolygon(tb2, tail);
+                using (var tp = new Pen(Color.FromArgb((int)(255 * alpha), edge), 1.5f))
+                {
+                    g.DrawLine(tp, tail[0].X, tail[0].Y, tail[2].X, tail[2].Y);
+                    g.DrawLine(tp, tail[1].X, tail[1].Y, tail[2].X, tail[2].Y);
+                }
+                if (age < TypeAt)
+                    TypeText.Dots(g, br.X + 30, br.Y + br.Height / 2, age, Theme.Muted, alpha * (1 - grow));
+            }
+
+            int shown = age < TypeAt ? 0 : (int)((age - TypeAt) * TypeText.Speed);
+            if (shown > 0)
+            {
+                using var tb = new SolidBrush(Color.FromArgb((int)(255 * alpha), Theme.Text));
+                // crisp (ClearType) pass only while the bubble is steady and opaque
+                if (crispText == steady)
+                    TypeText.Draw(g, _bubbleLines, f, tb, textRect, shown, f.GetHeight(g) * 0.98f);
+                if (steady) areas.Add(RectangleF.Inflate(textRect, 2, 0));
+            }
+            g.Restore(state);
         }
 
         // ---- bar ---------------------------------------------------------------------
@@ -204,7 +276,10 @@ public sealed class TaskbarStrip : Form
         using (var ab = new SolidBrush(Theme.Alpha(MoodColor(mood), 40)))
             g.FillPath(ab, acc);
         float shake = mood == Brain.Mood.Panic ? MathF.Sin(_t * 40) * 1.2f : 0;
-        ChanRenderer.Draw(g, new RectangleF(bar.X + 2 + shake, bar.Y - 16, 54, 54), mood, 0, _t);
+        bool typing = _bubble != null && _bubbleLines != null && _bubbleAge > TypeAt
+            && (_bubbleAge - TypeAt) * TypeText.Speed < TypeText.Length(_bubbleLines);
+        float chatter = typing ? MathF.Abs(MathF.Sin(_t * 16)) * -1.4f : 0; // tiny nods while she "talks"
+        ChanRenderer.Draw(g, new RectangleF(bar.X + 2 + shake, bar.Y - 16 + _hop.Value + chatter, 54, 54), mood, 0, _t);
         using (var tick = Theme.Slant(new RectangleF(bar.Right - 22, bar.Y + 12, 7, bar.Height - 24), 3))
         using (var yb = new SolidBrush(Theme.Yellow))
             g.FillPath(yb, tick);
@@ -215,8 +290,8 @@ public sealed class TaskbarStrip : Form
         float x = bar.X + 62;
         bool stale = _app.TelemetryStale; // never show an old reading as current (#15)
         int cpuT = stale ? 0 : s.CpuTemp, gpuT = stale ? 0 : s.GpuTemp;
-        x = Reading(g, x, bar.Y, "CPU", cpuT == 0 ? "--" : $"{cpuT}°", cpuT == 0 ? Theme.Muted : Theme.TempColor(cpuT));
-        x = Reading(g, x, bar.Y, "GPU", gpuT == 0 ? "--" : $"{gpuT}°", gpuT == 0 ? Theme.Muted : Theme.TempColor(gpuT));
+        x = Reading(g, x, bar.Y, bar.Bottom - 3, "CPU", cpuT == 0 ? "--" : $"{cpuT}°", cpuT == 0 ? Theme.Muted : Theme.TempColor(cpuT));
+        x = Reading(g, x, bar.Y, bar.Bottom - 3, "GPU", gpuT == 0 ? "--" : $"{gpuT}°", gpuT == 0 ? Theme.Muted : Theme.TempColor(gpuT));
 
         var cmd = _app.Current;
         string fan = !_app.FanStateKnown ? "?" : cmd.Mode switch // (#20)
@@ -225,18 +300,48 @@ public sealed class TaskbarStrip : Form
             FanMode.Custom => $"{Math.Max(cmd.CpuPercent, cmd.GpuPercent)}%",
             _ => "AUTO",
         };
-        x = Reading(g, x, bar.Y, "FAN", fan, cmd.Mode == FanMode.Max ? Theme.Hot : Theme.IceDeep);
+        x = Reading(g, x, bar.Y, bar.Bottom - 3, "FAN", fan, cmd.Mode == FanMode.Max ? Theme.Hot : Theme.IceDeep);
         return areas;
     }
 
-    private static float Reading(Graphics g, float x, float top, string label, string value, Color c)
+    private float Reading(Graphics g, float x, float top, float bottom, string label, string value, Color c)
     {
         using var small = Theme.F(6.5f, FontStyle.Bold | FontStyle.Italic);
         using var muted = new SolidBrush(Theme.Muted);
         using var val = Theme.F(12f, FontStyle.Bold | FontStyle.Italic);
-        using var vb = new SolidBrush(c);
         g.DrawText(label, small, muted, x, top + 5);
-        g.DrawText(value, val, vb, x - 2, top + 15);
+
+        if (!_ticks.TryGetValue(label, out var tk)) _ticks[label] = tk = (null, value, TickTime);
+        else if (tk.Cur != value) { _ticks[label] = tk = (tk.Cur, value, 0); _clock.Wake(); }
+        float e = Ease.OutCubic(tk.Age / TickTime);
+        if (e >= 1 || tk.Prev == null)
+        {
+            using var vb = new SolidBrush(c);
+            g.DrawText(value, val, vb, x - 2, top + 15);
+            return x + 54;
+        }
+        // odometer: characters that did not change (the 4 in 41°→40°, the ° itself) stay put,
+        // only the ones in between roll; each part is drawn on its own, right where it sits
+        var at = new PointF(x - 2, top + 15);
+        int same = 0, tail = 0;
+        if (tk.Prev.Length == value.Length)
+        {
+            while (same < value.Length && tk.Prev[same] == value[same]) same++;
+            while (tail < value.Length - same && tk.Prev[^(tail + 1)] == value[^(tail + 1)]) tail++;
+        }
+        using (var vb = new SolidBrush(c))
+        {
+            if (same > 0) g.DrawText(value[..same], val, vb, at);
+            if (tail > 0) g.DrawText(value[^tail..], val, vb, at.X + g.CharOffset(value, val, value.Length - tail), at.Y);
+        }
+        float mx = at.X + g.CharOffset(value, val, same);
+        var state = g.Save();
+        g.IntersectClip(new RectangleF(x - 6, top + 12, 58, bottom - top - 12)); // the digits roll inside the bar
+        using (var ob = new SolidBrush(Color.FromArgb((int)(255 * (1 - e)), c)))
+            g.DrawText(tk.Prev[same..^tail], val, ob, mx, at.Y - 9 * e);
+        using (var nb = new SolidBrush(Color.FromArgb((int)(255 * e), c)))
+            g.DrawText(value[same..^tail], val, nb, mx, at.Y + 9 * (1 - e));
+        g.Restore(state);
         return x + 54;
     }
 
@@ -248,9 +353,11 @@ public sealed class TaskbarStrip : Form
     /// <summary>Renders the strip (with the latest message as a bubble) for screenshots.</summary>
     public Bitmap Snapshot(Color background)
     {
-        var keep = _bubble;
-        _bubble ??= _app.Log.FirstOrDefault();
-        _bubbleStart = DateTime.Now.AddSeconds(-1);
+        var (keep, keepAge, keepExit, keepLines) = (_bubble, _bubbleAge, _bubbleExitAt, _bubbleLines);
+        if (_bubble == null) { _bubble = _app.Log.FirstOrDefault(); _bubbleLines = null; }
+        // a fully typed, steady bubble
+        _bubbleAge = 30;
+        _bubbleExitAt = 60;
         var bmp = new Bitmap(Width, Height, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp))
         {
@@ -259,31 +366,71 @@ public sealed class TaskbarStrip : Form
             g.ScaleTransform(Dpi, Dpi);
             DrawStrip(g);
         }
-        _bubble = keep;
+        (_bubble, _bubbleAge, _bubbleExitAt, _bubbleLines) = (keep, keepAge, keepExit, keepLines);
         return bmp;
     }
 
-    /// <summary>Hands the bitmap to the window manager.</summary>
-    private void Push(Bitmap bmp)
+    /// <summary>Hands the frame to the window manager (per-pixel alpha, no copies).</summary>
+    private void Push(Surface surface)
     {
-        IntPtr screenDc = GetDC(IntPtr.Zero), memDc = CreateCompatibleDC(screenDc);
-        IntPtr hBmp = bmp.GetHbitmap(Color.FromArgb(0)), old = SelectObject(memDc, hBmp);
+        IntPtr screenDc = GetDC(IntPtr.Zero);
         try
         {
-            var size = new SIZE { cx = bmp.Width, cy = bmp.Height };
+            var size = new SIZE { cx = surface.Width, cy = surface.Height };
             var src = new POINT();
             var dst = new POINT { x = Left, y = Top };
             var blend = new BLENDFUNCTION { BlendOp = 0, SourceConstantAlpha = 255, AlphaFormat = 1 };
-            UpdateLayeredWindow(Handle, screenDc, ref dst, ref size, memDc, ref src, 0, ref blend, 2);
+            UpdateLayeredWindow(Handle, screenDc, ref dst, ref size, surface.Dc, ref src, 0, ref blend, 2);
         }
-        finally
+        finally { ReleaseDC(IntPtr.Zero, screenDc); }
+    }
+
+    /// <summary>
+    /// A premultiplied 32-bit DIB section selected into a memory DC once. GDI+ draws straight
+    /// into its pixels and UpdateLayeredWindow reads them from the DC: no per-frame allocation,
+    /// no GetHbitmap copy.
+    /// </summary>
+    private sealed class Surface : IDisposable
+    {
+        public readonly int Width, Height;
+        public readonly IntPtr Dc;
+        public readonly Bitmap Bitmap;
+        private readonly IntPtr _hBitmap, _old;
+
+        public Surface(int width, int height)
         {
-            SelectObject(memDc, old);
-            DeleteObject(hBmp);
-            DeleteDC(memDc);
-            ReleaseDC(IntPtr.Zero, screenDc);
+            Width = width;
+            Height = height;
+            Dc = CreateCompatibleDC(IntPtr.Zero);
+            var bi = new BITMAPINFOHEADER
+            {
+                biSize = Marshal.SizeOf<BITMAPINFOHEADER>(), biWidth = width, biHeight = -height, // top-down
+                biPlanes = 1, biBitCount = 32,
+            };
+            _hBitmap = CreateDIBSection(Dc, ref bi, 0, out IntPtr bits, IntPtr.Zero, 0);
+            _old = SelectObject(Dc, _hBitmap);
+            Bitmap = new Bitmap(width, height, width * 4, PixelFormat.Format32bppPArgb, bits);
+        }
+
+        public void Dispose()
+        {
+            Bitmap.Dispose();
+            SelectObject(Dc, _old);
+            DeleteObject(_hBitmap);
+            DeleteDC(Dc);
         }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BITMAPINFOHEADER
+    {
+        public int biSize, biWidth, biHeight;
+        public short biPlanes, biBitCount;
+        public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant;
+    }
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
 
     // ---- input ----------------------------------------------------------------------
     protected override void OnMouseDown(MouseEventArgs e)
@@ -378,7 +525,7 @@ public sealed class TaskbarStrip : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _anim.Dispose();
+        if (disposing) { _clock.Dispose(); _surface?.Dispose(); _flat?.Dispose(); }
         base.Dispose(disposing);
     }
 }
