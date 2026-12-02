@@ -1,10 +1,27 @@
+# Monthly dependency updates, grouped into one PR per ecosystem.
+# Major versions are skipped on purpose: System.Management in particular drives the fan
+# hardware and must stay on the release line that matches the app's .NET 8 target.
+# Security updates are not affected by these rules.
 version: 2
 updates:
   - package-ecosystem: nuget
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      nuget-minor-and-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]
