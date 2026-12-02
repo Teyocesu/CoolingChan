@@ -167,6 +167,7 @@ public static class Strings
         ["tip.reset"] = ("Erases the learned curves and goes back to the defaults.",
             "Borra las curvas aprendidas y vuelve a las de fábrica."),
         ["ui.noData"] = ("no data", "sin datos"),
+        ["ui.waitingData"] = ("waiting for sensors", "esperando sensores"),
         ["ui.unconfirmed"] = ("unconfirmed", "sin confirmar"),
         ["d.sensorsHung"] = ("The sensors stopped answering… I can't confirm the fans right now.", "Los sensores no responden… ahora no puedo confirmar los ventiladores."),
     };

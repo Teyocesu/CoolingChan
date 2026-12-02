@@ -51,12 +51,18 @@ public sealed class AppController : IDisposable
     /// <summary>False while the physical fan state could not be confirmed (half-applied or
     /// refused writes, or before the first write): the UI must not show it as Auto (#20).</summary>
     public bool FanStateKnown { get { lock (_applyLock) return _applied != null; } }
-    public bool TelemetryStale =>
-        Volatile.Read(ref _errors) >= 2
-        || (_lastGoodAt != DateTime.MinValue && Now() - _lastGoodAt > StaleAfter); // hung read (#21)
+    public bool TelemetryStale
+    {
+        get
+        {
+            long since = Volatile.Read(ref _telemetryBaselineTicks);
+            return Volatile.Read(ref _errors) >= 2 || (since != 0 && Now().Ticks - since > StaleAfter.Ticks);
+        }
+    }
 
     private TimeSpan StaleAfter => TimeSpan.FromSeconds(Math.Max(6, Settings.PollSeconds * 3));
-    private DateTime _lastGoodAt = DateTime.MinValue;
+    // Start at the first read attempt, then advance only when a valid sample arrives.
+    private long _telemetryBaselineTicks;
     private bool _lastApplyOk;      // the last fan write was accepted (#22)
     private bool _hungReported;
     private int _autoAttempt;       // at most one background Auto attempt in flight (#21)
@@ -195,6 +201,7 @@ public sealed class AppController : IDisposable
             SensorSample s;
             try
             {
+                Interlocked.CompareExchange(ref _telemetryBaselineTicks, Now().Ticks, 0);
                 s = _hw.Read();
                 if (_stopping) return; // shutdown began while the read was in flight (#6)
                 // only the CPU temperature is mandatory; a bad optional channel is dropped on its
@@ -206,7 +213,7 @@ public sealed class AppController : IDisposable
                 _errors = 0;
                 _releasedToAuto = false;
                 _hungReported = false;
-                _lastGoodAt = Now();
+                Volatile.Write(ref _telemetryBaselineTicks, Now().Ticks);
                 if (wasLost) Publish(new Decision(DateTime.Now, Mood.Happy, "d.sensorsBack", Array.Empty<object>(), Current, true));
             }
             catch

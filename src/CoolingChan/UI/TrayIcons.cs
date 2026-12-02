@@ -14,7 +14,7 @@ public sealed class TrayIcons : IDisposable
 {
     private readonly AppController _app;
     private readonly NotifyIcon _chan, _cpu, _gpu;
-    private int _lastCpu = -1, _lastGpu = -1;
+    private int _lastCpu = int.MinValue, _lastGpu = int.MinValue;
     private Mood? _lastMood;
 
     public event Action? OpenRequested;
@@ -62,7 +62,9 @@ public sealed class TrayIcons : IDisposable
         var mood = _app.Settings.Control == ControlMode.CoolingChan ? _app.Brain.Mood : Mood.Happy;
         if (mood != _lastMood) { _lastMood = mood; SetIcon(_chan, ChanIcon(mood)); }
         bool stale = _app.TelemetryStale; // (#15)
-        string noData = Strings.T("ui.noData");
+        bool waiting = !stale && s.Time == default;
+        string noData = Strings.T(waiting ? "ui.waitingData" : "ui.noData");
+        stale |= waiting;
         _chan.Text = Trim(stale
             ? $"Cooling-chan · {noData}"
             : $"Cooling-chan · CPU {s.CpuTemp}° · GPU {s.GpuTemp}° · {s.CpuFanRpm}/{s.GpuFanRpm} rpm");
