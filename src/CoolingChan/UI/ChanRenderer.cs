@@ -54,17 +54,34 @@ public static class ChanRenderer
     }
 
     /// <summary>Full-body pose standing on the bottom of the rectangle; falls back to the face.</summary>
-    public static void DrawBody(Graphics g, RectangleF r, Mood mood, float blink = 0, float t = 0)
+    /// <param name="lift">extra vertical offset in logical px (her hop when she speaks)</param>
+    /// <param name="alpha">0..1, used to cross-fade between moods</param>
+    public static void DrawBody(Graphics g, RectangleF r, Mood mood, float blink = 0, float t = 0, float lift = 0, float alpha = 1)
     {
         float scale = g.Transform.Elements[0];
         var bmp = ChanSprites.BodiesAvailable ? ChanSprites.GetBody(mood, (int)Math.Round(r.Height * scale)) : null;
         if (bmp == null) { Draw(g, r, mood, blink, t); return; }
         float h = r.Height, w = bmp.Width / scale;
         float bob = mood == Mood.Panic ? MathF.Abs(MathF.Sin(t * 9)) * -5f : MathF.Sin(t * 2.0f) * 2.2f;
-        var dest = new RectangleF(r.X + (r.Width - w) / 2, r.Y + bob, w, h);
+        var dest = new RectangleF(r.X + (r.Width - w) / 2, r.Y + bob + lift, w, h);
         var state = g.Save();
-        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-        g.DrawImage(bmp, dest);
+        if (alpha >= 0.999f)
+        {
+            // the sprite is pre-scaled to exactly this size: copy it 1:1 at a whole-pixel position
+            // instead of resampling it every frame (several times cheaper, same look)
+            var pts = new[] { dest.Location };
+            g.Transform.TransformPoints(pts);
+            g.ResetTransform();
+            g.DrawImageUnscaled(bmp, (int)MathF.Round(pts[0].X), (int)MathF.Round(pts[0].Y));
+        }
+        else if (alpha > 0.001f)
+        {
+            // cross-fading between moods (a fraction of a second): needs the alpha blend
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
+            using var attrs = new System.Drawing.Imaging.ImageAttributes();
+            attrs.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = alpha });
+            g.DrawImage(bmp, Rectangle.Round(dest), 0, 0, bmp.Width, bmp.Height, GraphicsUnit.Pixel, attrs);
+        }
         g.Restore(state);
     }
 
