@@ -12,7 +12,7 @@ jobs:
   publish:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # SDK 10 reads the .slnx solution; the 8.0 runtime runs the net8.0 tests
       - uses: actions/setup-dotnet@v4
