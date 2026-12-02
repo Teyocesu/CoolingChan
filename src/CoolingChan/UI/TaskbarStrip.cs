@@ -21,10 +21,13 @@ public sealed class TaskbarStrip : Form
     private const int BarW = 252, BarH = 42, BubbleH = 50, Pad = 8; // logical px
 
     private readonly AppController _app;
-    private readonly System.Windows.Forms.Timer _anim = new() { Interval = 60 };
+    private readonly System.Windows.Forms.Timer _anim = new() { Interval = 33 };
+    private readonly SpeechMotion _speech = new();
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private Decision? _bubble;
     private DateTime _bubbleUntil, _bubbleStart;
     private float _t;
+    private Bitmap? _frame, _textLayer;
     private Point _dragFrom;
     private bool _dragging, _hover;
 
@@ -71,7 +74,12 @@ public sealed class TaskbarStrip : Form
     protected override void OnVisibleChanged(EventArgs e)
     {
         base.OnVisibleChanged(e);
-        if (Visible) Render();
+        if (!Visible)
+        {
+            _anim.Stop();
+            _bubble = null;
+        }
+        else Render();
     }
 
     protected override void OnDpiChanged(DpiChangedEventArgs e)
@@ -94,6 +102,7 @@ public sealed class TaskbarStrip : Form
     private void OnDecided(Decision d)
     {
         if (!_app.Settings.ChatBubbles || !Visible) return;
+        _speech.Start(Dialogue.Text(d));
         _bubble = d;
         _bubbleStart = DateTime.Now;
         _bubbleUntil = DateTime.Now + TimeSpan.FromSeconds(d.Important ? 7 : 5);
@@ -103,7 +112,7 @@ public sealed class TaskbarStrip : Form
 
     private void Animate()
     {
-        _t += 0.06f;
+        _t = (float)(_clock.Elapsed.TotalSeconds % (Math.PI * 10));
         bool talking = _bubble != null && DateTime.Now < _bubbleUntil;
         if (!talking) _bubble = null;
         bool panic = Mood() == Brain.Mood.Panic;
@@ -118,7 +127,15 @@ public sealed class TaskbarStrip : Form
     {
         if (!IsHandleCreated || !Visible) return;
         int w = Width, h = Height;
-        using var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        if (_frame == null || _frame.Width != w || _frame.Height != h)
+        {
+            _frame?.Dispose();
+            _textLayer?.Dispose();
+            _frame = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+            _textLayer = new Bitmap(w, h, PixelFormat.Format32bppRgb);
+        }
+        var bmp = _frame;
+        var flat = _textLayer!;
         using (var g = Graphics.FromImage(bmp))
         {
             g.Clear(Color.Transparent);
@@ -128,7 +145,6 @@ public sealed class TaskbarStrip : Form
 
             // ClearType needs an opaque background, so text is drawn on an opaque copy and
             // pasted back only inside the white bar/bubble interiors (which are opaque anyway)
-            using var flat = new Bitmap(w, h, PixelFormat.Format32bppRgb);
             using (var gf = Graphics.FromImage(flat))
             {
                 gf.Clear(Color.White);
@@ -162,7 +178,11 @@ public sealed class TaskbarStrip : Form
         // ---- bubble ----------------------------------------------------------------
         if (_bubble != null)
         {
-            float pop = (float)Math.Min(1, (DateTime.Now - _bubbleStart).TotalMilliseconds / 160);
+            var now = DateTime.Now;
+            float fadeIn = (float)(now - _bubbleStart).TotalMilliseconds / 220;
+            float fadeOut = (float)(_bubbleUntil - now).TotalMilliseconds / 250;
+            float progress = Math.Clamp(Math.Min(fadeIn, fadeOut), 0, 1);
+            float pop = progress * progress * (3 - 2 * progress);
             var br = new RectangleF(Pad + 2, Pad + 4 + (1 - pop) * 6, BarW - 4, BubbleH - 14);
             var textRect = new RectangleF(br.X + 10, br.Y + 2, br.Width - 16, br.Height - 2);
             bool opaque = pop >= 1;
@@ -204,7 +224,8 @@ public sealed class TaskbarStrip : Form
         using (var ab = new SolidBrush(Theme.Alpha(MoodColor(mood), 40)))
             g.FillPath(ab, acc);
         float shake = mood == Brain.Mood.Panic ? MathF.Sin(_t * 40) * 1.2f : 0;
-        ChanRenderer.Draw(g, new RectangleF(bar.X + 2 + shake, bar.Y - 16, 54, 54), mood, 0, _t);
+        float nod = _bubble == null ? 0 : _speech.Nod();
+        ChanRenderer.Draw(g, new RectangleF(bar.X + 2 + shake, bar.Y - 16 - 1.8f * nod, 54, 54), mood, 0, _t);
         using (var tick = Theme.Slant(new RectangleF(bar.Right - 22, bar.Y + 12, 7, bar.Height - 24), 3))
         using (var yb = new SolidBrush(Theme.Yellow))
             g.FillPath(yb, tick);
@@ -249,6 +270,9 @@ public sealed class TaskbarStrip : Form
     public Bitmap Snapshot(Color background)
     {
         var keep = _bubble;
+        var oldStart = _bubbleStart;
+        var oldUntil = _bubbleUntil;
+        _bubbleUntil = DateTime.Now.AddSeconds(5);
         _bubble ??= _app.Log.FirstOrDefault();
         _bubbleStart = DateTime.Now.AddSeconds(-1);
         var bmp = new Bitmap(Width, Height, PixelFormat.Format32bppArgb);
@@ -260,6 +284,8 @@ public sealed class TaskbarStrip : Form
             DrawStrip(g);
         }
         _bubble = keep;
+        _bubbleStart = oldStart;
+        _bubbleUntil = oldUntil;
         return bmp;
     }
 
@@ -378,7 +404,12 @@ public sealed class TaskbarStrip : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) _anim.Dispose();
+        if (disposing)
+        {
+            _anim.Dispose();
+            _frame?.Dispose();
+            _textLayer?.Dispose();
+        }
         base.Dispose(disposing);
     }
 }

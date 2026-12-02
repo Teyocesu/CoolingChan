@@ -17,7 +17,9 @@ public sealed class MainForm : Form
     private static readonly RectangleF Portrait = new(17, 64, 279, 270);
 
     private readonly AppController _app;
-    private readonly System.Windows.Forms.Timer _anim = new() { Interval = 110 };
+    private readonly System.Windows.Forms.Timer _anim = new() { Interval = 65 };
+    private readonly SpeechMotion _speech = new();
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private readonly List<(RectangleF Rect, Action Click)> _hits = new();
     private readonly List<(RectangleF Rect, Action<float> Drag)> _sliders = new();
 
@@ -62,7 +64,13 @@ public sealed class MainForm : Form
 
         _startup = StartupTask.IsEnabled();
         _app.Updated += _ => { if (Visible && WindowState != FormWindowState.Minimized) Invalidate(); };
-        _app.Decided += _ => { if (Visible) Invalidate(); };
+        _app.Decided += d =>
+        {
+            if (!Visible || WindowState == FormWindowState.Minimized) return;
+            _speech.Start(Dialogue.Text(d));
+            _anim.Interval = 33;
+            Invalidate();
+        };
         _anim.Tick += (_, _) => Animate();
         _tipTimer.Tick += (_, _) =>
         {
@@ -114,7 +122,8 @@ public sealed class MainForm : Form
 
     private void Animate()
     {
-        _t += 0.11f;
+        _t = (float)(_clock.Elapsed.TotalSeconds % (Math.PI * 10));
+        if (!_speech.Active && _anim.Interval != 65) _anim.Interval = 65;
         var now = DateTime.Now;
         if (now >= _nextBlink)
         {
@@ -138,7 +147,7 @@ public sealed class MainForm : Form
         var mood = CurrentMood;
 
         // animation frames only invalidate the portrait
-        if (Scaled(Portrait).Contains(e.ClipRectangle))
+        if (Rectangle.Round(Scaled(Portrait)).Contains(e.ClipRectangle))
         {
             DrawShowcase(g, mood);
             DrawTooltip(g);
@@ -354,7 +363,7 @@ public sealed class MainForm : Form
         using (var glowPen = new Pen(Theme.Alpha(Theme.Yellow, 70), 7f)) g.DrawEllipse(glowPen, 124, hy, 64, 14);
         using (var halo = new Pen(Theme.Yellow, 2.4f)) g.DrawEllipse(halo, 124, hy, 64, 14);
 
-        ChanRenderer.DrawBody(g, new RectangleF(36, 84, 240, 240), mood, _blink, _t);
+        ChanRenderer.DrawBody(g, new RectangleF(36, 84 - 3.5f * _speech.Nod(), 240, 240), mood, _blink, _t);
         g.Restore(st);
     }
 
